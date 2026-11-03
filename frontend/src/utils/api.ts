@@ -81,12 +81,28 @@ export interface EducationalPage {
 // Helper Functions
 // ============================================================================
 
+/**
+ * Generates a unique correlation ID (UUID v4 compatible).
+ * Uses crypto.randomUUID if available, with a fallback for older environments or non-secure contexts.
+ */
+function generateUUID(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    // Fallback for non-secure contexts or older browsers
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+        const r = (Math.random() * 16) | 0;
+        const v = c === 'x' ? r : (r & 0x3) | 0x8;
+        return v.toString(16);
+    });
+}
+
 async function fetchAPI<T>(
     endpoint: string,
     options: RequestInit = {}
 ): Promise<T> {
     const token = localStorage.getItem('auth_token');
-    const correlationId = crypto.randomUUID();
+    const correlationId = generateUUID();
 
     // Set correlation ID for Sentry
     Sentry.setTag("correlation_id", correlationId);
@@ -122,11 +138,56 @@ async function fetchAPI<T>(
 
         return response.json();
     } catch (err) {
-        if (!(err instanceof Error)) {
-            Sentry.captureException(new Error(String(err)));
+        let errorMsg = 'An unexpected error occurred';
+        
+        if (err instanceof TypeError && err.message === 'Failed to fetch') {
+            errorMsg = `Connection to API failed. Please ensure the backend server is running at ${API_BASE_URL}`;
+            console.error('Network Error:', {
+                message: err.message,
+                baseUrl: API_BASE_URL,
+                endpoint
+            });
+        } else if (err instanceof Error) {
+            errorMsg = err.message;
         }
-        throw err;
+
+        Sentry.captureException(err instanceof Error ? err : new Error(String(err)), {
+            extra: {
+                endpoint,
+                correlationId,
+                errorMsg
+            }
+        });
+
+        throw new Error(errorMsg);
     }
+}
+
+function normalizeUserPayload(user: any) {
+    if (!user) return user;
+
+    const normalized = {
+        ...user,
+        kyc_status: user.kyc_status ?? user.kycStatus ?? 'unverified',
+        walletBalance: user.walletBalance ?? user.wallet ?? {
+            sll: 0,
+            usd: 0
+        }
+    };
+
+    // Keep both camelCase and snake_case in case other components depend on either
+    if (user.kycStatus && normalized.kyc_status === undefined) {
+        normalized.kyc_status = user.kycStatus;
+    }
+
+    if (user.wallet) {
+        normalized.walletBalance = {
+            sll: user.wallet.currency === 'SLL' ? user.wallet.available_balance : 0,
+            usd: user.wallet.currency === 'USD' ? user.wallet.available_balance : 0
+        };
+    }
+
+    return normalized;
 }
 
 // ============================================================================
@@ -135,15 +196,16 @@ async function fetchAPI<T>(
 
 export const authAPI = {
     async login(email: string, password: string): Promise<{ user: User; token: string }> {
-        const data = await fetchAPI<{ user: User; token: string }>('/auth/login', {
+        const data = await fetchAPI<{ user: any; token: string }>('/auth/login', {
             method: 'POST',
             body: JSON.stringify({ email, password }),
         });
 
+        const normalizedUser = normalizeUserPayload(data.user);
         localStorage.setItem('auth_token', data.token);
-        localStorage.setItem('user', JSON.stringify(data.user));
+        localStorage.setItem('user', JSON.stringify(normalizedUser));
 
-        return data;
+        return { user: normalizedUser, token: data.token };
     },
 
     async register(userData: {
@@ -152,7 +214,7 @@ export const authAPI = {
         password: string;
         role?: string;
     }): Promise<{ user: User; token: string }> {
-        const data = await fetchAPI<{ user: User; token: string }>('/auth/register', {
+        const data = await fetchAPI<{ user: any; token: string }>('/auth/register', {
             method: 'POST',
             body: JSON.stringify({
                 name: userData.name,
@@ -162,10 +224,11 @@ export const authAPI = {
             }),
         });
 
+        const normalizedUser = normalizeUserPayload(data.user);
         localStorage.setItem('auth_token', data.token);
-        localStorage.setItem('user', JSON.stringify(data.user));
+        localStorage.setItem('user', JSON.stringify(normalizedUser));
 
-        return data;
+        return { user: normalizedUser, token: data.token };
     },
 
     async logout(): Promise<void> {
@@ -175,7 +238,7 @@ export const authAPI = {
 
     getCurrentUser(): User | null {
         const userStr = localStorage.getItem('user');
-        return userStr ? JSON.parse(userStr) : null;
+        return userStr ? normalizeUserPayload(JSON.parse(userStr)) : null;
     },
 
     isAuthenticated(): boolean {
@@ -236,6 +299,33 @@ export const booksAPI = {
 // TTS Service
 // ============================================================================
 
+export interface StemSyncCue {
+    type: 'formula' | 'step' | 'visual';
+    atMs: number;
+    durationMs?: number;
+    payload: string;
+    formulaType?: 'inline' | 'block' | 'chemistry' | 'physics';
+    spoken?: string;
+    complexity?: number;
+    stemType?: string;
+}
+
+export interface StemProcessResult {
+    segments: Array<{
+        type: string;
+        content: string;
+        start?: number;
+        end?: number;
+        spoken?: string;
+        complexity?: number;
+        context?: string;
+    }>;
+    complexity: number;
+    ssml: string;
+    cues: StemSyncCue[];
+    visualSync?: boolean;
+}
+
 export const ttsAPI = {
     async synthesizeChapter(
         options: {
@@ -246,8 +336,8 @@ export const ttsAPI = {
             language?: string;
         },
         fetchOptions: { signal?: AbortSignal } = {}
-    ): Promise<{ audioUrl: string; durationMs: number }> {
-        return fetchAPI<{ audioUrl: string; durationMs: number }>('/tts/synthesize', {
+    ): Promise<{ audioUrl: string; durationMs: number; cues?: StemSyncCue[]; segments?: StemProcessResult['segments']; complexity?: number }> {
+        return fetchAPI('/tts/synthesize', {
             method: 'POST',
             body: JSON.stringify({
                 text: options.text,
@@ -257,6 +347,21 @@ export const ttsAPI = {
                 language: options.language || 'en'
             }),
             signal: fetchOptions.signal
+        });
+    },
+
+    /** STEM recognition + SSML + FormulaPane cues (no audio). */
+    async processText(text: string, voiceMap?: Record<string, string>): Promise<StemProcessResult> {
+        return fetchAPI<StemProcessResult>('/tts/analyze', {
+            method: 'POST',
+            body: JSON.stringify({ text, voice_map: voiceMap }),
+        });
+    },
+
+    async narrateFormula(formula: string, type: string = 'math'): Promise<{ formula: string; spoken: string; complexity: number; tokens: any[] }> {
+        return fetchAPI('/tts/narrate', {
+            method: 'POST',
+            body: JSON.stringify({ formula, type }),
         });
     },
 
@@ -500,6 +605,41 @@ export const earningsAPI = {
         date: string;
     }>> {
         return fetchAPI('/earnings/payouts');
+    },
+};
+
+// ============================================================================
+// Creator Dashboard
+// ============================================================================
+
+export const creatorAPI = {
+    async getSummary(): Promise<{ available_balance: number; total_minutes_listened: number; lifetime_earnings: number; total_published_books: number }> {
+        return fetchAPI('/creator/dashboard/summary');
+    },
+};
+
+// ============================================================================
+// KYC / Creator Verification
+// ============================================================================
+
+export const kycAPI = {
+    async uploadDocument(formData: FormData): Promise<{ success: boolean; message: string }> {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE_URL}/kyc/upload`, {
+            method: 'POST',
+            headers: {
+                ...(token && { Authorization: `Bearer ${token}` }),
+                'X-Correlation-ID': generateUUID(),
+            },
+            body: formData,
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({ message: 'KYC upload failed' }));
+            throw new Error(error.message || 'KYC upload failed');
+        }
+
+        return response.json();
     },
 };
 
@@ -771,6 +911,127 @@ export const adminAPI = {
 };
 
 // ============================================================================
+// System Settings API
+// ============================================================================
+
+export interface AppSystemSettings {
+    siteName: string;
+    maintenanceMode: boolean;
+    allowRegistrations: boolean;
+    withdrawalFeePercent: number;
+    exchangeRateUsdSll: number;
+    paymentProviders: {
+        stripe: boolean;
+        orange: boolean;
+        afri: boolean;
+        qmoney: boolean;
+    };
+    defaultTtsModel: string;
+    enableAiFeatures: boolean;
+}
+
+export const settingsAPI = {
+    async getSettings(): Promise<AppSystemSettings> {
+        return fetchAPI<AppSystemSettings>('/settings');
+    },
+
+    async updateSettings(settings: Partial<AppSystemSettings>): Promise<AppSystemSettings> {
+        return fetchAPI<AppSystemSettings>('/settings', {
+            method: 'PUT',
+            body: JSON.stringify(settings),
+        });
+    },
+
+    async resetPlatformData(): Promise<{ message: string }> {
+        return fetchAPI<{ message: string }>('/settings/reset', {
+            method: 'POST',
+        });
+    },
+};
+
+// ============================================================================
+// Support API
+// ============================================================================
+
+export interface SupportMessage {
+    id: string;
+    ticketId: string;
+    senderId: string;
+    senderName?: string;
+    senderRole?: 'learner' | 'seller' | 'admin' | 'support';
+    message: string;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface SupportTicket {
+    id: string;
+    userId: string;
+    userName: string;
+    category: 'billing' | 'technical' | 'content_report' | 'other';
+    subject: string;
+    description: string;
+    priority: 'low' | 'normal' | 'high' | 'urgent';
+    status: 'open' | 'in_progress' | 'resolved' | 'closed';
+    createdAt: string;
+    updatedAt: string;
+    note?: string;
+    assignedTo?: string | null;
+}
+
+export interface SupportTicketDetail extends SupportTicket {
+    Messages: SupportMessage[];
+}
+
+export interface SupportStats {
+    openTickets: number;
+    resolvedToday: number;
+    avgResponseTime: string;
+    satisfaction: number;
+    categoryStats: Array<{
+        category: string;
+        count: number;
+        avgTime: string;
+    }>;
+}
+
+export const supportAPI = {
+    async getStats(): Promise<SupportStats> {
+        return fetchAPI<SupportStats>('/support/stats');
+    },
+
+    async getTickets(status?: string): Promise<SupportTicket[]> {
+        const query = status ? `?status=${status}` : '';
+        return fetchAPI<SupportTicket[]>(`/support/tickets${query}`);
+    },
+
+    async getTicket(ticketId: string): Promise<SupportTicketDetail> {
+        return fetchAPI<SupportTicketDetail>(`/support/tickets/${ticketId}`);
+    },
+
+    async updateTicket(ticketId: string, updates: Partial<SupportTicket>): Promise<SupportTicket> {
+        return fetchAPI<SupportTicket>(`/support/tickets/${ticketId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(updates),
+        });
+    },
+
+    async createTicket(ticket: Partial<SupportTicket>): Promise<SupportTicket> {
+        return fetchAPI<SupportTicket>('/support/tickets', {
+            method: 'POST',
+            body: JSON.stringify(ticket),
+        });
+    },
+
+    async replyTicket(ticketId: string, message: string): Promise<SupportMessage> {
+        return fetchAPI<SupportMessage>(`/support/tickets/${ticketId}/reply`, {
+            method: 'POST',
+            body: JSON.stringify({ message }),
+        });
+    }
+};
+
+// ============================================================================
 // Book Drafts (Creator)
 // ============================================================================
 
@@ -804,6 +1065,42 @@ export const draftsAPI = {
             method: 'DELETE'
         });
     },
+};
+
+// ============================================================================
+// Studio API
+// ============================================================================
+
+export const studioAPI = {
+    async processManuscript(file: File, draftId?: string, title?: string): Promise<{
+        success: boolean;
+        message: string;
+        draftId: string;
+        total_chunks: number;
+        preview: string[];
+    }> {
+        const formData = new FormData();
+        formData.append('manuscript', file);
+        if (draftId) formData.append('draftId', draftId);
+        if (title) formData.append('title', title);
+        
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE_URL}/studio/process-manuscript`, {
+            method: 'POST',
+            headers: {
+                ...(token && { Authorization: `Bearer ${token}` }),
+                'X-Correlation-ID': generateUUID(),
+            },
+            body: formData
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({ message: 'Processing failed' }));
+            throw new Error(error.message || error.error || 'Manuscript processing failed');
+        }
+
+        return response.json();
+    }
 };
 
 // ============================================================================
@@ -1005,6 +1302,17 @@ export const educationalAPI = {
         });
     },
 
+    async processPage(data: {
+        bookId: string;
+        pageId: number;
+        content: string;
+    }): Promise<{ cues: Array<{ id: string | number; content: string; cue_type: string; metadata?: { explanation?: string } }> }> {
+        return fetchAPI('/educational/process-page', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        });
+    },
+
     async extractText(file: File): Promise<{ text: string }> {
         const formData = new FormData();
         formData.append('file', file);
@@ -1014,7 +1322,7 @@ export const educationalAPI = {
             method: 'POST',
             headers: {
                 ...(token && { Authorization: `Bearer ${token}` }),
-                'X-Correlation-ID': crypto.randomUUID(),
+                'X-Correlation-ID': generateUUID(),
             },
             body: formData
         });
@@ -1067,8 +1375,12 @@ export default {
     library: libraryAPI,
     admin: adminAPI,
     refunds: refundsAPI,
+    creator: creatorAPI,
+    kyc: kycAPI,
     educational: educationalAPI,
     seller: sellerAPI,
     learner: learnerAPI,
     referrals: referralsAPI,
+    drafts: draftsAPI,
+    studio: studioAPI,
 };

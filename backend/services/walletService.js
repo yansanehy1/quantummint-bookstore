@@ -1,40 +1,116 @@
-const { User, Transaction } = require('../models');
+const { User, Transaction, Wallet } = require('../models');
 const { main: logger } = require('../utils/logger');
 const exchangeRateService = require('./exchangeRateService');
 
-// Kept as compile-time fallback only; live rate comes from exchangeRateService
-const SLL_TO_USD_FALLBACK = parseFloat(process.env.FALLBACK_SLL_TO_USD) || 59;
+// Column whitelist retained for backward compatibility but the canonical accounting
+// source of truth is now the Wallet model. The helper below is ONLY for legacy code paths.
+const USER_BALANCE_COLUMNS = Object.freeze({
+    USD: 'usdBalance',
+    SLL: 'sllBalance',
+});
+
+// Canonical: credit the user's Wallet (availableBalance) — the single source of truth.
+// Used by admin refunds, referral bonuses, and any flow that needs to give funds.
+async function creditWalletAvailable(sequelize, userId, amount, currency) {
+    const amountNum = parseFloat(amount);
+    if (isNaN(amountNum) || amountNum <= 0) {
+        throw new Error('Invalid credit amount (must be > 0)');
+    }
+    const normalizedCurrency = String(currency || 'SLE').toUpperCase();
+    if (!['SLE', 'SLL', 'USD'].includes(normalizedCurrency)) {
+        throw new Error(`Unsupported currency: ${currency}`);
+    }
+    const t = await sequelize.transaction();
+    try {
+        let wallet = await Wallet.findOne({
+            where: { userId },
+            lock: t.LOCK.UPDATE,
+            transaction: t,
+        });
+        if (!wallet) {
+            wallet = await Wallet.create({
+                userId,
+                availableBalance: 0,
+                escrowBalance: 0,
+                currency: normalizedCurrency === 'USD' ? 'USD' : 'SLE',
+            }, { transaction: t });
+        }
+        wallet.availableBalance = parseFloat(wallet.availableBalance) + amountNum;
+        await wallet.save({ transaction: t });
+        await t.commit();
+        return wallet;
+    } catch (err) {
+        await t.rollback();
+        throw err;
+    }
+}
 
 exports.getBalance = async (req, userId) => {
-    const user = await User.findByPk(userId);
-    if (!user) throw new Error('User not found');
-
-    const balanceSLL = parseFloat(user.sllBalance) || 0;
-    const balanceUSD = parseFloat(user.usdBalance) || 0;
-
-    // Use live exchange rate with fallback
-    let rate = SLL_TO_USD_FALLBACK;
-    try {
-        rate = await exchangeRateService.getRate();
-    } catch (e) {
-        logger.warn('getBalance: falling back to static SLL rate', e.message);
+    let wallet = await Wallet.findOne({ where: { userId } });
+    
+    if (!wallet) {
+        // Create wallet if it doesn't exist (Lazy initialization)
+        wallet = await Wallet.create({
+            userId,
+            availableBalance: 0,
+            escrowBalance: 0,
+            currency: 'SLE'
+        });
     }
 
-    const balances = {
-        balanceSLL,
-        balanceUSD,
-        balanceSLLinUSD: parseFloat((balanceSLL / rate).toFixed(4)),
-        exchangeRate: rate,
+    return {
+        available_balance: parseFloat(wallet.availableBalance),
+        escrow_balance: parseFloat(wallet.escrowBalance),
+        currency: wallet.currency
     };
+};
 
-    // For now, keep the raw query for PaymentMethods if it doesn't have a model yet
+exports.topup = async (req, userId, { amount, provider }) => {
     const sequelize = req.app.get('sequelize');
-    const [methods] = await sequelize.query(
-        'SELECT id, type, phoneNumber, stripeAccountId, stripeConnectedAt, isDefault FROM PaymentMethods WHERE userId = ? AND isActive = 1',
-        { replacements: [userId] }
-    );
+    const t = await sequelize.transaction();
 
-    return { ...balances, savedMethods: methods };
+    try {
+        let wallet = await Wallet.findOne({ where: { userId }, lock: t.LOCK.UPDATE, transaction: t });
+        
+        if (!wallet) {
+            wallet = await Wallet.create({
+                userId,
+                availableBalance: 0,
+                escrowBalance: 0,
+                currency: 'SLE'
+            }, { transaction: t });
+        }
+
+        const amountNum = parseFloat(amount);
+        if (!Number.isFinite(amountNum) || amountNum <= 0) {
+            throw new Error('Top-up amount must be a positive number');
+        }
+        // Do NOT credit balance yet — we are only initiating the deposit request.
+        // Balance credit only happens after the provider confirms via webhook.
+        // This prevents "free money" bugs where the user got credited but the
+        // mobile-money/USSD provider declined the transaction on their side.
+        await Transaction.create({
+            userId,
+            walletId: wallet.id,
+            amount: amountNum,
+            type: 'deposit',
+            currency: wallet.currency,
+            paymentMethod: provider,
+            status: 'processing',
+            description: `Top-up initiated via ${provider}; waiting for provider callback`
+        }, { transaction: t });
+
+        await t.commit();
+        return {
+            success: true,
+            message: 'Payment initiated. User will receive a USSD push prompt.',
+            status: 'processing',
+            available_balance: wallet.availableBalance,
+        };
+    } catch (error) {
+        await t.rollback();
+        throw error;
+    }
 };
 
 exports.getTransactions = async (req, userId, opts = {}) => {
@@ -63,8 +139,15 @@ exports.getTransactions = async (req, userId, opts = {}) => {
 
 // Internal helper: atomically credit a wallet using a SQL increment
 // to eliminate the read-then-write race condition.
+// NOTE: This helper writes to the LEGACY User.{usdBalance,sllBalance} columns.
+// Most callers should use creditWalletAvailable() which writes to the Wallet model.
+// Retained only for subscription worker + backward-compat paths.
 exports.creditWallet = async (sequelize, userId, amount, currency) => {
-    const field = currency === 'USD' ? 'usdBalance' : 'sllBalance';
+    const currencyKey = String(currency || 'SLL').toUpperCase();
+    const field = USER_BALANCE_COLUMNS[currencyKey];
+    if (!field) {
+        throw new Error(`Unsupported currency for creditWallet legacy path: ${currency}`);
+    }
     const amountNum = parseFloat(amount);
     if (isNaN(amountNum) || amountNum <= 0) throw new Error('Invalid credit amount');
 
@@ -77,3 +160,5 @@ exports.creditWallet = async (sequelize, userId, amount, currency) => {
     const affectedRows = (meta && (meta.affectedRows ?? meta.rowCount)) ?? 0;
     if (affectedRows === 0) throw new Error('User not found or balance update failed');
 };
+
+exports.creditWalletAvailable = creditWalletAvailable;

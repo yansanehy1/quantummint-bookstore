@@ -29,6 +29,11 @@ module.exports = (sequelize) => {
             allowNull: false,
             defaultValue: 0.00
         },
+        pricePerMinute: {
+            type: DataTypes.DECIMAL(10, 4),
+            allowNull: false,
+            defaultValue: 0.0500 // Example default 0.05 SLE/min
+        },
         coverUrl: {
             type: DataTypes.STRING,
             allowNull: true
@@ -44,6 +49,12 @@ module.exports = (sequelize) => {
         sellerId: {
             type: DataTypes.UUID,
             allowNull: true
+        },
+        creatorId: {
+            type: DataTypes.VIRTUAL,
+            get() {
+                return this.sellerId;
+            }
         },
         educationLevel: {
             type: DataTypes.ENUM('JSS', 'SSS', 'College', 'University', 'Adult Education', 'General'),
@@ -86,7 +97,7 @@ module.exports = (sequelize) => {
             defaultValue: 'none'
         },
         status: {
-            type: DataTypes.ENUM('pending', 'approved', 'rejected'),
+            type: DataTypes.ENUM('draft', 'pending', 'published', 'processing'),
             defaultValue: 'pending'
         },
         rejectionReason: {

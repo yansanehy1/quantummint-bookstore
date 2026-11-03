@@ -58,13 +58,24 @@ quantummint-bookstore/
 │   ├── ai-gen/            ← AI generation stub (app.py, server.js)
 │   └── shared/            ← Cross-service utilities (email, cron, middleware)
 │
-├── backend/               ← Main REST API server (Node.js, unchanged)
-│   ├── controllers/
-│   ├── middleware/
-│   ├── models/
-│   ├── routes/
-│   ├── utils/
-│   ├── server.js
+├── backend/               ← Main REST API server (Node.js)
+│   ├── controllers/        ← API endpoint controllers
+│   ├── middleware/         ← Express middleware (auth, error handling)
+│   ├── models/             ← Sequelize ORM models
+│   ├── routes/             ← API route definitions
+│   ├── services/           ← Business logic services
+│   ├── utils/              ← Utilities (logger, Sentry, etc.)
+│   ├── __tests__/          ← Test suites
+│   │   ├── authController.test.js
+│   │   ├── exchangeRateService.test.js
+│   │   ├── refunds.integration.test.js
+│   │   ├── subscriptionWorker.test.js
+│   │   ├── upload-manager.test.js
+│   │   ├── walletController.test.js
+│   │   └── studioUpload.e2e.test.js      ← **NEW** End-to-end test suite for studio uploads
+│   ├── server.js           ← Server entry point
+│   ├── app.js              ← Express app configuration
+│   ├── jest.config.js      ← Jest test configuration
 │   └── package.json
 │
 ├── admin/                 ← Admin dashboard service (Node.js)
@@ -95,12 +106,13 @@ quantummint-bookstore/
 │   ├── PAYMENT_SYSTEMS.md
 │   ├── USER_ROLES.md
 │   ├── README.md
+│   ├── REFUNDS_AND_EXCHANGE_RATES.md  ← Refund API, live rate, worker notifications
+│   ├── SETUP_GUIDE.md
 │   └── (DNS, email, setup guides)
 │
-├── docs/
-│   ├── REFUNDS_AND_EXCHANGE_RATES.md  ← Refund API, live rate, worker notifications
-│   ├── PAYMENT_SYSTEMS.md
-│   └── DEPLOYMENT.md
+├── BACKEND_ENHANCEMENTS.md ← **NEW** Currency exchange proxy and studio upload diagnostics
+├── README.md              ← Project overview and quick start
+└── (configuration files, deployment scripts)
 │
 ├── config/                ← Environment templates
 │   ├── .env.example

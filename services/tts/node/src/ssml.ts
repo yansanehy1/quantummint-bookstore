@@ -61,6 +61,19 @@ function latexToSpeech(input: string) {
         s = s.replace(/\\sqrt\{([^{}]+)\}/g, 'square root of $1');
     }
 
+    // Integrals with limits: \int_{a}^{b} / \int_a^b
+    s = s.replace(/\\int\s*_\{([^}]+)\}\s*\^\{([^}]+)\}/g, 'the integral from $1 to $2 of ');
+    s = s.replace(/\\int\s*_([A-Za-z0-9]+)\s*\^([A-Za-z0-9]+)/g, 'the integral from $1 to $2 of ');
+    s = s.replace(/\\int\b/g, 'the integral of ');
+
+    // f(x)dx style
+    s = s.replace(/([a-zA-Z])\(([^)]+)\)\s*d([a-zA-Z])/g, '$1 of $2 d $3');
+
+    // Chemistry shorthand
+    s = s.replace(/\bH2O\b/g, 'water');
+    s = s.replace(/\bCO2\b/g, 'carbon dioxide');
+    s = s.replace(/\bC6H12O6\b/g, 'glucose');
+
     // dot/multiply
     s = s.replace(/\\cdot/g, ' times ');
     s = s.replace(/\\times/g, ' times ');
@@ -117,6 +130,16 @@ function latexToSpeech(input: string) {
     s = s.replace(/\*/g, ' times ');
     s = s.replace(/\//g, ' divided by ');
     s = s.replace(/\./g, ' point ');
+
+    // Physics product notation: mc -> m c (short letter runs only)
+    s = s.replace(/\b([a-z]{2,4})\b/g, (word) => {
+        const protectedWords = new Set([
+            'the', 'from', 'to', 'of', 'and', 'over', 'plus', 'minus', 'times',
+            'equals', 'power', 'squared', 'cubed', 'integral', 'fraction', 'root',
+        ]);
+        if (protectedWords.has(word)) return word;
+        return word.split('').join(' ');
+    });
 
     // Digits -> words (so exponent numbers don't disappear)
     s = s.replace(/\d+/g, (num) => digitsToWords(num));

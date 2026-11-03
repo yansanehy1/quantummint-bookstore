@@ -13,7 +13,13 @@ module.exports = (sequelize) => {
         },
         userId: {
             type: DataTypes.UUID,
-            allowNull: false
+            allowNull: true,
+            comment: 'Optional until user registers with this phone number'
+        },
+        phoneNumber: {
+            type: DataTypes.STRING,
+            allowNull: true,
+            comment: 'For pre-invited members in CUG groups'
         },
         role: {
             type: DataTypes.ENUM('admin', 'member'),

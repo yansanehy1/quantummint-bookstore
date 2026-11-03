@@ -67,12 +67,37 @@ The backend service supports **MySQL**, **PostgreSQL**, and **SQLite**.
 
 **Configuration in `backend/.env`:**
 ```env
+# Database Configuration
 DB_DIALECT=postgres    # options: mysql, postgres, sqlite
 DB_HOST=localhost
 DB_PORT=5432           # default for postgres: 5432, mysql: 3306
-DB_NAME=siera
+DB_NAME=sierra
 DB_USER=postgres
 DB_PASS=your_password
+
+# JWT & Security
+JWT_SECRET=your_jwt_secret_key_min_32_characters
+
+# Exchange Rate Service
+EXCHANGE_RATE_PROVIDER=exchangerate  # or "xe" for XE.com
+XE_API_KEY=your_xe_api_key_if_using_xe
+EXCHANGE_RATE_CACHE_TTL_MS=3600000   # 1 hour default
+FALLBACK_SLL_TO_USD=59               # Fallback rate if API unavailable
+
+# GPU Server (for audio generation)
+GPU_SERVER_URL=https://yourname--quantummint-voice-clone.modal.run
+GPU_SECRET_TOKEN=your_gpu_secret_token
+
+# Payment Providers
+STRIPE_SECRET_KEY=your_stripe_secret_key
+STRIPE_WEBHOOK_SECRET=your_stripe_webhook_secret
+MOBILE_MONEY_WEBHOOK_SECRET=optional_mobile_money_webhook_secret
+
+# Frontend URL (for CORS)
+FRONTEND_URL=http://localhost:5173
+
+# Email Configuration (optional)
+SENDGRID_API_KEY=your_sendgrid_api_key_if_using_email
 ```
 
 For local development, if no host is provided, it defaults to **SQLite** (`database.sqlite`).

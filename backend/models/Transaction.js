@@ -11,17 +11,42 @@ module.exports = (sequelize) => {
             type: DataTypes.UUID,
             allowNull: false
         },
+        walletId: {
+            type: DataTypes.UUID,
+            allowNull: true
+        },
+        // Strong FK reference to Book for escrow/PayG transactions.
+        // Previously escrow lookups relied on a LIKE match against description
+        // which is brittle: book titles can change, wildcards can leak matches,
+        // and multiple escrows for the same title resolve to the wrong row.
+        bookId: {
+            type: DataTypes.UUID,
+            allowNull: true,
+            comment: 'Reference to Book when transaction relates to a specific title (escrow, payg deduction, purchase, refund)'
+        },
         type: {
-            type: DataTypes.ENUM('deposit', 'purchase', 'withdrawal', 'referral_bonus', 'gift', 'admin_adjustment', 'refund'),
+            type: DataTypes.ENUM(
+                'deposit', 
+                'purchase', 
+                'withdrawal', 
+                'referral_bonus', 
+                'gift', 
+                'admin_adjustment', 
+                'refund',
+                'payg_deduction',
+                'escrow_lock',
+                'escrow_refund',
+                'creator_earning'
+            ),
             allowNull: false
         },
         amount: {
-            type: DataTypes.DECIMAL(15, 2),
+            type: DataTypes.DECIMAL(15, 4),
             allowNull: false
         },
         currency: {
-            type: DataTypes.ENUM('SLL', 'USD'),
-            defaultValue: 'SLL'
+            type: DataTypes.ENUM('SLE', 'SLL', 'USD'),
+            defaultValue: 'SLE'
         },
         paymentMethod: {
             type: DataTypes.ENUM('orange_money', 'afrimoney', 'qmoney', 'stripe'),
@@ -47,6 +72,14 @@ module.exports = (sequelize) => {
             type: DataTypes.ENUM('completed', 'pending', 'failed', 'processing'),
             defaultValue: 'pending'
         }
+    }, {
+        indexes: [
+            // Performance + integrity indexes
+            { fields: ['userId', 'type', 'createdAt'] },
+            { fields: ['walletId', 'type', 'createdAt'] },
+            { fields: ['bookId', 'userId', 'type'] },
+            { fields: ['externalRef'], unique: false },
+        ]
     });
 
     return Transaction;

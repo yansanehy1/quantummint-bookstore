@@ -1,0 +1,12 @@
+This is a test manuscript for the QuantumMint Studio.
+
+It contains several short paragraphs to allow processing and chunking by the backend.
+
+Section 1: Introduction
+Quantum science is fascinating and useful for teaching concepts.
+
+Section 2: Examples
+1. Atoms and molecules.
+2. Energy levels and light.
+
+End of test manuscript.

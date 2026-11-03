@@ -19,9 +19,31 @@ dist-ssr
 .env
 .env.*
 !.env.example
+# Explicit deny list for anything that looks like a real env file (spaces/typos)
+.env pro
+config/.env.production
+config/.env.local
+infrastructure/.env.production
+backend/.env
+frontend/.env.local
+frontend/.env.production
+mail-server/.env
+mail-server/.env.production.example
+services/paygo-service/.env
+services/subscription/.env
+.env.video
 
 # Local config
 *.local
+
+# Private keys, certificates, secrets
+*.key
+*.pem
+*.p12
+*.pfx
+mail-server/certs/*
+!mail-server/certs/README.md
+
 
 # Database
 *.sqlite

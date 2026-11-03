@@ -23,7 +23,16 @@ function buildApp() {
     app.use(requestId);
     app.use(helmet());
     app.use(cors({
-        origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+        origin: [
+            process.env.FRONTEND_URL || 'http://localhost:5173',
+            'http://localhost:3000',
+            'http://127.0.0.1:5173',
+            'http://127.0.0.1:3000',
+            'http://localhost:5174',
+            'http://127.0.0.1:5174',
+            'http://localhost:5175',
+            'http://127.0.0.1:5175',
+        ],
         methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         allowedHeaders: ['Content-Type', 'Authorization', 'X-Correlation-ID'],
         credentials: true,
@@ -79,6 +88,36 @@ function buildApp() {
     const refundRoutes = require('./routes/refundRoutes');
     const groupRoutes = require('./routes/groupRoutes');
     const draftRoutes = require('./routes/draftRoutes');
+    const studioRoutes = require('./routes/studioRoutes');
+    const playerRoutes = require('./routes/playerRoutes');
+    const referralRoutes = require('./routes/referralRoutes');
+    const awardRoutes = require('./routes/awardRoutes');
+    const creatorAnalyticsRoutes = require('./routes/creatorAnalyticsRoutes');
+    const promoRoutes = require('./routes/promoRoutes');
+    const kycRoutes = require('./routes/kycRoutes');
+    const adminKycRoutes = require('./routes/adminKycRoutes');
+    const supportRoutes = require('./routes/supportRoutes');
+
+    const authLimiter = rateLimit({
+        windowMs: 15 * 60 * 1000, // 15 minutes
+        max: 10, // Limit each IP to 10 login/register requests per windowMs
+        message: 'Too many login attempts from this IP, please try again after 15 minutes',
+        standardHeaders: true,
+        legacyHeaders: false,
+    });
+
+    const walletLimiter = rateLimit({
+        windowMs: 60 * 60 * 1000, // 1 hour
+        max: 5, // Limit each IP to 5 topup attempts per hour
+        message: 'Too many wallet operations from this IP, please try again later',
+        standardHeaders: true,
+        legacyHeaders: false,
+    });
+
+    app.use('/api/auth/login', authLimiter);
+    app.use('/api/auth/register', authLimiter);
+    app.use('/api/wallet/topup', walletLimiter);
+    app.use('/api/wallet/withdraw', walletLimiter);
 
     app.use('/api/auth', authRoutes);
     app.use('/api/payments', paymentRoutes);
@@ -93,11 +132,20 @@ function buildApp() {
     app.use('/api/search', searchRoutes);
     app.use('/api/sellers', sellerRoutes);
     app.use('/api/admin', adminRoutes);
+    app.use('/api/admin/kyc', adminKycRoutes);
     app.use('/api/learner', learnerRoutes);
     app.use('/api/subscriptions', subscriptionRoutes);
     app.use('/api/refunds', refundRoutes);
     app.use('/api/groups', groupRoutes);
     app.use('/api/drafts', draftRoutes);
+    app.use('/api/studio', studioRoutes);
+    app.use('/api/player', playerRoutes);
+    app.use('/api/referrals', referralRoutes);
+    app.use('/api/awards', awardRoutes);
+    app.use('/api/creator/dashboard', creatorAnalyticsRoutes);
+    app.use('/api/promo', promoRoutes);
+    app.use('/api/kyc', kycRoutes);
+    app.use('/api/support', supportRoutes);
 
     app.get('/', (req, res) => {
         res.json({ status: 'QuantumMint API running', version: '1.0.0' });

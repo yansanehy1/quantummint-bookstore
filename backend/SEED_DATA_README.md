@@ -30,14 +30,14 @@ Then import the output SQL file into your database.
 ## Demo Accounts
 
 ### 1. **Learner Account**
-- Email: `learner@quantummint.com`
+-- Email: `learner@quantummint.net`
 - Password: `password123`
 - Role: User (Learner)
 - Balance: $50.00
 - Purpose: Browse and purchase content
 
 ### 2. **Creator Account**
-- Email: `creator@quantummint.com`
+-- Email: `creator@quantummint.net`
 - Password: `password123`
 - Role: Educator (Content Creator)
 - Balance: $150.00
@@ -45,14 +45,14 @@ Then import the output SQL file into your database.
 - Purpose: Create and publish content, manage earnings
 
 ### 3. **Admin Account**
-- Email: `admin@quantummint.com`
+-- Email: `admin@quantummint.net`
 - Password: `password123`
 - Role: Admin
 - Balance: $1000.00
 - Purpose: Platform administration and management
 
 ### 4. **Support Account**
-- Email: `support@quantummint.com`
+-- Email: `support@quantummint.net`
 - Password: `password123`
 - Role: User
 - Balance: $100.00
@@ -113,7 +113,7 @@ To update a user after import:
 ```sql
 UPDATE Users 
 SET balance = 100.00 
-WHERE email = 'learner@quantummint.com';
+WHERE email = 'learner@quantummint.net';
 ```
 
 ## Deleting Seed Data
@@ -122,10 +122,10 @@ To remove all demo accounts:
 
 ```sql
 DELETE FROM Users WHERE email IN (
-  'learner@quantummint.com',
-  'creator@quantummint.com',
-  'admin@quantummint.com',
-  'support@quantummint.com',
+  'learner@quantummint.net',
+  'creator@quantummint.net',
+  'admin@quantummint.net',
+  'support@quantummint.net',
   'test@test.com',
   'john@example.com'
 );

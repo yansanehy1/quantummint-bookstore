@@ -55,6 +55,15 @@ const Sidebar: React.FC = () => {
                             <NavItem to="/admin/groups" icon={<Users />} label="Group Management" />
                         </>
                     )}
+
+                    {user?.role === 'support' && (
+                        <>
+                            <div className="pt-4 pb-2">
+                                <p className="px-4 text-xs font-semibold text-slate-400 uppercase tracking-wider hidden lg:block">Support</p>
+                            </div>
+                            <NavItem to="/support/dashboard" icon={<LayoutDashboard />} label="Support Dashboard" />
+                        </>
+                    )}
                 </nav>
             </div>
 

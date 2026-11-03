@@ -4,6 +4,20 @@ const { main: logger } = require('../utils/logger');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 
+/**
+ * Generates a unique ID (UUID v4 compatible).
+ * Uses crypto.randomUUID if available, with a fallback for older environments.
+ */
+function generateUUID() {
+    if (typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    // Fallback for older Node.js versions
+    return ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
+        (c ^ crypto.randomBytes(1)[0] & 15 >> c / 4).toString(16)
+    );
+}
+
 class MailService {
     constructor(config, services) {
         this.config = config || {};
@@ -229,7 +243,7 @@ class MailService {
     async sendEmail(emailData) {
         if (this.services.queue) {
             const result = await this.services.queue.addLocalDelivery(emailData);
-            return { success: true, messageId: result?.id || crypto.randomUUID() };
+            return { success: true, messageId: result?.id || generateUUID() };
         }
         throw new Error('Mail queue not available');
     }
@@ -286,7 +300,7 @@ class MailService {
 
     async createDomain(data) {
         if (!this.config.domains) this.config.domains = [];
-        const newDomain = { ...data, id: crypto.randomUUID(), verified: false };
+        const newDomain = { ...data, id: generateUUID(), verified: false };
         this.config.domains.push(newDomain);
         return newDomain;
     }
@@ -445,7 +459,7 @@ class MailService {
     // --- Attachments ---
     async saveAttachment(userEmail, file) {
         return {
-            id: crypto.randomUUID(),
+            id: generateUUID(),
             filename: file.originalname,
             size: file.size,
             contentType: file.mimetype

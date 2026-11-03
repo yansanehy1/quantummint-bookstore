@@ -3,15 +3,15 @@ import { generateEducationalContent, generateAudio } from '../services/geminiSer
 import { VoiceService } from '../services/voiceService';
 import { SyncPoint, Book, SegmentType, VoiceProfile } from '../types';
 import Button from '../components/ui/Button';
-import { Sparkles, Play, Image as ImageIcon, Sigma, Mic, Upload, Check, Settings2, Trash2, Save, Plus, X, Loader2, AlertTriangle, CheckCircle, Info, BrainCircuit, Layout as LayoutIcon, FileText, BarChart3, Globe, RotateCcw } from 'lucide-react';
+import { Sparkles, Play, Image as ImageIcon, Sigma, Mic, Upload, Check, Settings2, Trash2, Save, Plus, X, Loader2, AlertTriangle, CheckCircle, Info, BrainCircuit, Layout as LayoutIcon, FileText, BarChart3, Globe, RotateCcw, ShieldAlert, TrendingUp, UploadCloud, Wallet } from 'lucide-react';
 import api from '../utils/api';
 import { Formula } from '../components/ui/Formula';
 import { BookMetadataForm } from '../components/BookMetadataForm';
-import { CURRENT_USER } from '../constants';
 import 'katex/dist/katex.min.css';
 import { InlineMath } from 'react-katex';
 import { analyzeText } from '../utils/text-analysis/textAnalyzer';
 import { toast } from 'sonner';
+import { useAuth } from '../contexts/AuthContext';
 
 interface StudioProps {
   onPreview: (book: Book) => void;
@@ -38,8 +38,9 @@ interface BookMetadata {
 }
 
 const Studio: React.FC<StudioProps> = ({ onPreview }) => {
+  const { user, updateUser } = useAuth();
   // Navigation State
-  const [activeTab, setActiveTab] = useState<'metadata' | 'editor' | 'review'>('metadata');
+  const [activeTab, setActiveTab] = useState<'metadata' | 'editor' | 'review' | 'analytics'>('metadata');
 
   // Draft State
   const [currentDraftId, setCurrentDraftId] = useState<string | null>(null);
@@ -52,7 +53,7 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
   // Book Metadata State
   const [metadata, setMetadata] = useState<BookMetadata>({
     title: '',
-    author: CURRENT_USER.name,
+    author: user?.name || 'Unknown Author',
     description: '',
     genre: 'Education',
     coverImage: ''
@@ -63,40 +64,95 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [isExtracting, setIsExtracting] = useState(false);
+  const [isKycModalOpen, setIsKycModalOpen] = useState(false);
+  const [kycFile, setKycFile] = useState<File | null>(null);
+  const [isUploadingKyc, setIsUploadingKyc] = useState(false);
+  const [analyticsData, setAnalyticsData] = useState<any>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const isKycApproved = user?.kyc_status === 'approved';
+  const kycStatus = user?.kyc_status || 'unverified';
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    // Basic client-side validations
+    const allowed = ['application/pdf', 'text/plain'];
+    const maxBytes = 25 * 1024 * 1024; // 25 MB
+    if (!allowed.includes(file.type) && !file.name.match(/\.pdf$|\.txt$/i)) {
+      toast.error('Unsupported file type. Please upload a PDF or TXT file.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    if (file.size > maxBytes) {
+      toast.error('File is too large. Please upload a file smaller than 25 MB.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
     setIsExtracting(true);
     try {
-      const { text } = await api.educational.extractText(file);
-      if (text) {
-        // Split text into pages (roughly by 2000 chars or newlines)
-        const textPages = text.split(/\n\n\n|\f/).filter(p => p.trim().length > 10);
-        
-        if (textPages.length > 1) {
-          const newPages = textPages.map((p, i) => ({
-            id: `p${Date.now()}-${i}`,
-            title: `Imported Page ${i + 1}`,
-            rawText: p.trim(),
-            segments: []
-          }));
-          setPages(newPages);
-          setActivePageId(newPages[0].id);
-        } else {
-          updateActivePage({ rawText: text.trim() });
+      const response = await api.studio.processManuscript(file, currentDraftId || undefined, metadata.title);
+
+      if (response && response.success) {
+        if (!currentDraftId && response.draftId) {
+          setCurrentDraftId(response.draftId);
         }
-        toast.success("Text extracted successfully!");
+        const updatedDraft = await api.drafts.getDraft(response.draftId);
+        applyDraft(updatedDraft);
+        toast.success(`Manuscript processed into ${response.total_chunks} chunks!`);
+        setActiveTab('editor');
       }
-    } catch (error) {
-      toast.error("Failed to extract text from file.");
+    } catch (error: any) {
+      console.error('Extraction error:', error);
+      const msg = error && typeof error === 'object' && 'message' in error ? (error.message || String(error)) : 'Failed to process manuscript. Please try again.';
+      toast.error(msg);
     } finally {
       setIsExtracting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
+
+  const fetchAnalytics = async () => {
+    try {
+      const response = await api.creator.getSummary();
+      setAnalyticsData(response);
+    } catch (error) {
+      console.error('Failed to fetch analytics', error);
+    }
+  };
+
+  const handleKycSubmit = async () => {
+    if (!kycFile) {
+      toast.error('Please select a document first.');
+      return;
+    }
+
+    setIsUploadingKyc(true);
+    try {
+      const formData = new FormData();
+      formData.append('id_document', kycFile);
+      await api.kyc.uploadDocument(formData);
+      toast.success('KYC Document submitted! Please wait for admin approval.');
+      setIsKycModalOpen(false);
+      setKycFile(null);
+      if (updateUser) {
+        updateUser({ ...user, kyc_status: 'pending' });
+      }
+    } catch (error) {
+      console.error('KYC upload failed', error);
+      toast.error('Failed to upload KYC document.');
+    } finally {
+      setIsUploadingKyc(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'analytics') {
+      fetchAnalytics();
+    }
+  }, [activeTab]);
 
   // Voice State
   const [availableVoices, setAvailableVoices] = useState<VoiceProfile[]>([]);
@@ -105,10 +161,25 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
   // Auto-save / Load Draft
   useEffect(() => {
     const loadInitialDraft = async () => {
-      // 1. Try to load from URL if draftId is present (for future implementation)
-      
-      // 2. Try to load from backend (get latest draft)
+      // 1. Try to load from URL if draftId is present
       try {
+        const params = new URLSearchParams(window.location.search);
+        const queryDraftId = params.get('draftId');
+        if (queryDraftId) {
+          try {
+            const draft = await api.drafts.getDraft(queryDraftId);
+            if (draft) {
+              applyDraft(draft);
+              toast.success(`Loaded draft ${draft.title || draft.id}`);
+              setActiveTab('editor');
+              return;
+            }
+          } catch (err) {
+            console.warn('Failed to load draft from query param, falling back to latest', err);
+          }
+        }
+
+        // 2. Try to load from backend (get latest draft)
         const drafts = await api.drafts.getDrafts();
         if (drafts.length > 0) {
           const latestDraft = drafts[0];
@@ -128,7 +199,7 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
           setPages(draft.pages || [{ id: 'p1', title: 'Page 1', rawText: '', segments: [] }]);
           setMetadata(draft.metadata || {
             title: '',
-            author: CURRENT_USER.name,
+            author: user?.name || 'Unknown Author',
             description: '',
             genre: 'Education',
             coverImage: ''
@@ -150,7 +221,7 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
     setPages(draft.pages || [{ id: 'p1', title: 'Page 1', rawText: '', segments: [] }]);
     setMetadata(draft.metadata || {
       title: '',
-      author: CURRENT_USER.name,
+      author: user?.name || 'Unknown Author',
       description: '',
       genre: 'Education',
       coverImage: ''
@@ -163,7 +234,7 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
       setPages([{ id: 'p1', title: 'Page 1', rawText: '', segments: [] }]);
       setMetadata({
         title: '',
-        author: CURRENT_USER.name,
+        author: user?.name || 'Unknown Author',
         description: '',
         genre: 'Education',
         coverImage: ''
@@ -294,6 +365,11 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
   };
 
   const handleGenerateAudio = async () => {
+    if (!isKycApproved) {
+      toast.error('KYC Approval required to generate AI Audio.');
+      return;
+    }
+
     if (activePage.segments.length === 0) {
       toast.error("Please run Scientific AI Analysis first to identify narration segments.");
       return;
@@ -366,6 +442,11 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
       description: metadata.description,
       price: 0,
       category: metadata.genre,
+      status: 'draft',
+      pageCount: pages.length,
+      rating: 0,
+      reviews: [],
+      chapters: [],
       content: allContent,
       voiceProfileId: selectedVoiceId
     };
@@ -374,6 +455,11 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
   };
 
   const handlePublish = async () => {
+    if (!isKycApproved) {
+      toast.error('KYC Approval required to publish books.');
+      return;
+    }
+
     if (!metadata.title || !metadata.description) {
       toast.error("Please provide book title and description before publishing.");
       setActiveTab('metadata');
@@ -437,6 +523,24 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
 
   return (
     <div className="h-full flex flex-col bg-slate-50">
+      {!isKycApproved && (
+        <div className={`px-6 py-3 flex items-center justify-between ${kycStatus === 'pending' ? 'bg-yellow-500' : 'bg-red-500'} text-white`}>
+          <div className="flex items-center gap-3">
+            <ShieldAlert size={20} />
+            <span className="font-medium text-sm">
+              {kycStatus === 'pending'
+                ? "Your KYC document is under review. You can write, but cannot generate audio or publish yet."
+                : "Action Required: You must verify your identity (KYC) to use the free AI Voice Studio and publish books."}
+            </span>
+          </div>
+          {kycStatus !== 'pending' && (
+            <button onClick={() => setIsKycModalOpen(true)} className="bg-white text-red-600 px-4 py-1 rounded-lg text-sm font-bold shadow-sm hover:bg-red-50">
+              Verify Identity Now
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Top Navigation Bar */}
       <div className="bg-white border-b border-slate-200 px-6 py-3 flex justify-between items-center sticky top-0 z-20">
         <div className="flex items-center gap-4">
@@ -474,6 +578,13 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
             className={`px-4 py-1.5 rounded-lg text-sm font-bold transition-all flex items-center gap-2 ${activeTab === 'review' ? 'bg-white text-quantum-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
           >
             <CheckCircle size={16} /> Review
+          </button>
+          <div className="w-px h-6 bg-slate-300 mx-1"></div>
+          <button 
+            onClick={() => setActiveTab('analytics')}
+            className={`px-4 py-1.5 rounded-lg text-sm font-bold transition-all flex items-center gap-2 ${activeTab === 'analytics' ? 'bg-white text-quantum-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+          >
+            <TrendingUp size={16} /> Analytics
           </button>
         </div>
 
@@ -655,6 +766,47 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
           </div>
         )}
 
+        {activeTab === 'analytics' && (
+          <div className="h-full overflow-y-auto bg-slate-50 p-8">
+            <div className="max-w-5xl mx-auto space-y-8">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl font-black text-slate-900">Creator Dashboard</h2>
+                  <p className="text-sm text-slate-500">Monitor listening, earnings and publishing performance.</p>
+                </div>
+                <Button variant="secondary" onClick={fetchAnalytics} className="text-slate-700 bg-white border border-slate-200 hover:bg-slate-50">
+                  <RotateCcw size={16} className="mr-2" /> Refresh
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+                  <div className="flex items-center gap-3 mb-2 text-slate-500"><Wallet size={20} /> Available Balance</div>
+                  <div className="text-4xl font-black text-quantum-600">SLE {analyticsData?.available_balance ?? '0.00'}</div>
+                  <button className="mt-4 w-full bg-slate-900 text-white py-2 rounded-xl font-bold hover:bg-slate-800">Withdraw Funds</button>
+                </div>
+                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+                  <div className="flex items-center gap-3 mb-2 text-slate-500"><Play size={20} /> Total Minutes Listened</div>
+                  <div className="text-4xl font-black text-slate-800">{analyticsData?.total_minutes_listened ?? '0'}</div>
+                  <div className="text-sm text-slate-400 mt-2">Across all published books</div>
+                </div>
+                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+                  <div className="flex items-center gap-3 mb-2 text-slate-500"><BarChart3 size={20} /> Lifetime Earnings</div>
+                  <div className="text-4xl font-black text-slate-800">SLE {analyticsData?.lifetime_earnings ?? '0.00'}</div>
+                  <div className="text-sm text-slate-400 mt-2">{analyticsData?.total_published_books ?? '0'} Books Published</div>
+                </div>
+              </div>
+
+              <div className="bg-white p-8 rounded-3xl shadow-sm border border-slate-200 h-64 flex items-center justify-center">
+                <div className="text-center text-slate-400">
+                  <BarChart3 size={48} className="mx-auto mb-4 opacity-50" />
+                  <p className="font-medium">Listening trends chart will appear here once you have active listeners.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {activeTab === 'review' && (
           <div className="h-full overflow-y-auto bg-slate-50 p-8">
             <div className="max-w-4xl mx-auto space-y-8">
@@ -688,6 +840,55 @@ const Studio: React.FC<StudioProps> = ({ onPreview }) => {
           </div>
         )}
       </div>
+
+      {isKycModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8 relative">
+            <button 
+              onClick={() => setIsKycModalOpen(false)} 
+              className="absolute top-6 right-6 text-slate-400 hover:text-slate-600"
+            >
+              <X size={24} />
+            </button>
+            
+            <div className="w-16 h-16 bg-teal-100 text-teal-600 rounded-2xl flex items-center justify-center mb-6">
+              <ShieldAlert size={32} />
+            </div>
+            
+            <h2 className="text-2xl font-black text-slate-900 mb-2">Verify Your Identity</h2>
+            <p className="text-slate-500 mb-6">
+              To protect our community and ensure you get paid, we need to verify your identity before you can mint audiobooks.
+            </p>
+
+            <div className="border-2 border-dashed border-slate-300 rounded-xl p-8 text-center hover:border-teal-500 transition-colors mb-6">
+              <input 
+                type="file" 
+                id="kyc-upload" 
+                className="hidden" 
+                accept=".jpg,.jpeg,.png,.pdf"
+                onChange={(e) => setKycFile(e.target.files?.[0] || null)}
+              />
+              <label htmlFor="kyc-upload" className="cursor-pointer flex flex-col items-center">
+                <UploadCloud size={32} className="text-slate-400 mb-3" />
+                <span className="font-bold text-slate-700 mb-1">
+                  {kycFile ? kycFile.name : "Click to upload National ID or Passport"}
+                </span>
+                <span className="text-xs text-slate-400">JPG, PNG, or PDF (Max 5MB)</span>
+              </label>
+            </div>
+
+            <Button 
+              variant="primary" 
+              className="w-full bg-teal-600 hover:bg-teal-700 py-4 rounded-xl text-lg"
+              onClick={handleKycSubmit}
+              isLoading={isUploadingKyc}
+              disabled={!kycFile}
+            >
+              Submit Document
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

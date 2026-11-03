@@ -143,9 +143,7 @@ exports.getHistory = async (req, res) => {
 };
 
 const subscriptionAccessService = require('../services/subscriptionAccessService');
-const EmailService = require('../../services/shared/emailService');
-
-const emailService = new EmailService();
+const emailService = require('../../services/shared/emailService');
 emailService.initialize().catch(err => logger.error('Failed to initialize EmailService in SubscriptionController', err));
 
 /**
@@ -173,7 +171,7 @@ exports.checkAccess = async (req, res) => {
 
 /**
  * GET /api/subscriptions/plans
- */ Returns all subscription plans with live USD↔SLL conversions.
+ * Returns all subscription plans with live USD↔SLL conversions.
  * Public endpoint — no authentication required.
  */
 exports.getPlans = async (req, res) => {

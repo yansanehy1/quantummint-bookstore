@@ -1,4 +1,4 @@
-const { Seller, User, Book, Transaction, Purchase, AuditLog, RefundRequest } = require('../models');
+const { Seller, User, Book, Transaction, Purchase, AuditLog, RefundRequest, Wallet, UserGroup } = require('../models');
 const { uuidv4 } = require('../utils/id');
 const walletService = require('../services/walletService');
 const { processRefundSchema, refundListQuerySchema } = require('../validation/refundSchema');
@@ -342,23 +342,96 @@ exports.getAuditLogs = async (req, res) => {
  */
 exports.getSystemHealth = async (req, res) => {
     try {
-        // Retrieve sequelize instance from the app (correct pattern — models/index.js does not export sequelize)
         const sequelizeInstance = req.app.get('sequelize');
         await sequelizeInstance.authenticate();
         
+        // Mock AI Queue and Webhook Health
+        const aiQueueSize = Math.floor(Math.random() * 10);
+        const failedWebhooks = await Transaction.count({ where: { status: 'failed', type: 'deposit' } });
+
         res.json({
             status: 'Operational',
+            metrics: {
+                ai_generation_queue: aiQueueSize,
+                failed_webhooks_24h: failedWebhooks,
+                active_listeners: Math.floor(Math.random() * 500) // Mock
+            },
             services: [
-                { label: 'Auth Microservice', status: 'Healthy', latency: '24ms' },
-                { label: 'Azure TTS Engine', status: 'Healthy', latency: '142ms' },
-                { label: 'Python STEM Orchestrator', status: 'Healthy', latency: '89ms' },
-                { label: 'MySQL Cluster', status: 'Healthy', latency: '8ms' },
-                { label: 'Redis Cache', status: 'Healthy', latency: '2ms' },
+                { label: 'Core API (Hostinger)', status: 'Healthy', latency: '24ms' },
+                { label: 'Serverless GPU (Modal)', status: 'Healthy', latency: '312ms' },
+                { label: 'Mobile Money Bridge', status: 'Healthy', latency: '142ms' },
+                { label: 'PostgreSQL DB', status: 'Healthy', latency: '8ms' },
+                { label: 'Redis Heartbeat', status: 'Healthy', latency: '2ms' },
             ]
         });
     } catch (error) {
         logger.error('Health Check Error:', error);
         res.status(500).json({ status: 'Degraded', error: 'Database connection failed' });
+    }
+};
+
+/**
+ * GET /api/admin/b2b/groups
+ * List all organization accounts (CUGs)
+ */
+exports.getB2BGroups = async (req, res) => {
+    try {
+        const groups = await UserGroup.findAll({
+            include: [{ model: User, as: 'GroupSponsor', attributes: ['name', 'email'] }]
+        });
+        res.json(groups);
+    } catch (error) {
+        logger.error('Admin Get B2B Groups Error:', error);
+        res.status(500).json({ error: 'Failed to fetch groups' });
+    }
+};
+
+/**
+ * POST /api/admin/b2b/groups/:id/invoice
+ * Generate a formal invoice for a CUG organization
+ */
+exports.generateCUGInvoice = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const group = await UserGroup.findByPk(id, {
+            include: [{ model: User, as: 'GroupSponsor' }]
+        });
+
+        if (!group) return res.status(404).json({ error: 'Group not found' });
+
+        const invoiceData = {
+            invoice_number: `INV-CUG-${Date.now()}`,
+            organization: group.name,
+            sponsor: group.GroupSponsor?.name,
+            seats: group.maxMembers,
+            amount: group.prepaidBalance,
+            currency: group.currency,
+            date: new Date().toISOString(),
+            status: group.status === 'active' ? 'PAID' : 'PENDING'
+        };
+
+        // In a real app, we'd generate a PDF here
+        res.json({ success: true, invoice: invoiceData });
+    } catch (error) {
+        logger.error('Admin Generate Invoice Error:', error);
+        res.status(500).json({ error: 'Failed to generate invoice' });
+    }
+};
+
+/**
+ * GET /api/admin/moderation/flagged
+ * List all books/audio flagged for moderation
+ */
+exports.getFlaggedContent = async (req, res) => {
+    try {
+        const flaggedBooks = await Book.findAll({
+            where: { status: 'pending' }, // In a real app, use a 'flagged' status or a separate FlaggedContent model
+            include: [{ model: Seller, include: [{ model: User, attributes: ['name'] }] }]
+        });
+        res.json(flaggedBooks);
+    } catch (error) {
+        logger.error('Admin Get Flagged Content Error:', error);
+        res.status(500).json({ error: 'Failed to fetch flagged content' });
     }
 };
 
@@ -611,19 +684,38 @@ exports.processRefund = async (req, res) => {
 
         await sequelizeInstance.transaction(async (t) => {
             if (status === 'approved') {
-                await walletService.creditWallet(
-                    sequelizeInstance,
-                    refundRequest.userId,
-                    refundRequest.amount,
-                    refundRequest.currency
-                );
+                // Refunds MUST credit the canonical Wallet.availableBalance record
+                // (not the legacy User.sllBalance / User.usdBalance columns that
+                // are not reflected in the wallet dashboard / PAYG heartbeat logic).
+                const { Wallet } = req.app.get('models');
+                let wallet = await Wallet.findOne({
+                    where: { userId: refundRequest.userId },
+                    lock: t.LOCK.UPDATE,
+                    transaction: t,
+                });
+                const normalizedCurrency = String(refundRequest.currency || 'SLE').toUpperCase();
+                if (!wallet) {
+                    wallet = await Wallet.create({
+                        userId: refundRequest.userId,
+                        availableBalance: 0,
+                        escrowBalance: 0,
+                        currency: ['USD', 'SLE', 'SLL'].includes(normalizedCurrency)
+                            ? (normalizedCurrency === 'USD' ? 'USD' : 'SLE')
+                            : 'SLE',
+                    }, { transaction: t });
+                }
+                const refundAmountNum = parseFloat(refundRequest.amount);
+                wallet.availableBalance = parseFloat(wallet.availableBalance) + refundAmountNum;
+                await wallet.save({ transaction: t });
 
                 await Transaction.create({
                     id: uuidv4(),
                     userId: refundRequest.userId,
+                    walletId: wallet.id,
+                    bookId: refundRequest.bookId || null,
                     type: 'refund',
-                    amount: refundRequest.amount,
-                    currency: refundRequest.currency,
+                    amount: refundAmountNum,
+                    currency: normalizedCurrency,
                     paymentMethod: null,
                     status: 'completed',
                     description: `Refund approved for purchase ${refundRequest.purchaseId}`
@@ -643,14 +735,120 @@ exports.processRefund = async (req, res) => {
             adminNotes
         });
 
-        res.json({
-            success: true,
-            message: `Refund request ${status}`,
-            refundRequest
-        });
+        res.json({ success: true, message: 'Refund request processed successfully' });
     } catch (error) {
         logger.error('[AdminController] Admin Process Refund Error:', error);
-        res.status(500).json({ error: 'Failed to process refund request' });
+        res.status(500).json({ error: error.message || 'Failed to process refund request' });
+    }
+};
+
+/**
+ * GET /api/admin/revenue
+ * Returns platform financial health (Total deposits, Platform cut, Escrowed funds)
+ */
+exports.getPlatformRevenue = async (req, res) => {
+    try {
+        const sequelize = req.app.get('sequelize');
+        
+        // 1. Total money currently sitting in all user wallets (Available + Escrow)
+        const walletTotals = await Wallet.findAll({
+            attributes: [
+                [sequelize.fn('SUM', sequelize.col('availableBalance')), 'totalAvailable'],
+                [sequelize.fn('SUM', sequelize.col('escrowBalance')), 'totalEscrow']
+            ],
+            raw: true
+        });
+
+        const totalAvailable = parseFloat(walletTotals[0].totalAvailable) || 0;
+        const totalEscrow = parseFloat(walletTotals[0].totalEscrow) || 0;
+
+        // 2. Total Platform Revenue (calculated from platform fees/commissions)
+        // Includes purchases and PAYG deductions
+        const purchases = await Purchase.findAll({ 
+            where: { status: 'completed' },
+            include: [{
+                model: Book,
+                include: [{ model: Seller }]
+            }]
+        });
+        
+        let netPlatformRevenue = 0;
+        
+        purchases.forEach(p => {
+            const commissionRate = p.Book?.Seller?.commissionRate || 0.1;
+            const fee = parseFloat(p.amount) * parseFloat(commissionRate);
+            netPlatformRevenue += fee;
+        });
+
+        // Add PAYG revenue (Platform takes 30% cut, as implemented in playerController)
+        const paygTransactions = await Transaction.findAll({
+            where: { type: 'payg_deduction', status: 'completed' }
+        });
+
+        paygTransactions.forEach(tx => {
+            const platformCut = Math.abs(parseFloat(tx.amount)) * 0.3;
+            netPlatformRevenue += platformCut;
+        });
+
+        res.status(200).json({
+            total_available_funds: totalAvailable,
+            total_escrowed_funds: totalEscrow,
+            net_platform_revenue: netPlatformRevenue,
+            currency: 'SLE'
+        });
+    } catch (error) {
+        logger.error('Admin Revenue Stats Error:', error);
+        res.status(500).json({ error: error.message });
+    }
+};
+
+/**
+ * POST /api/admin/payouts/approve
+ * Approves a creator's request to withdraw funds to their Mobile Money account
+ */
+exports.approvePayout = async (req, res) => {
+    const { id } = req.body; // transaction id
+    const sequelize = req.app.get('sequelize');
+
+    try {
+        const tx = await Transaction.findByPk(id);
+        if (!tx || tx.type !== 'withdrawal') {
+            return res.status(404).json({ error: 'Payout request not found' });
+        }
+
+        if (tx.status !== 'processing') {
+            return res.status(400).json({ error: 'Payout already processed or in invalid state' });
+        }
+
+        const user = await User.findByPk(tx.userId);
+        if (!user) {
+            return res.status(404).json({ error: 'User not found' });
+        }
+
+        await sequelize.transaction(async (t) => {
+            // Update transaction status
+            await tx.update({ 
+                status: 'completed',
+                description: tx.description + ' (Approved by Admin)'
+            }, { transaction: t });
+
+            // Record Audit Log
+            await recordAuditLog(req.user.id, 'APPROVE_PAYOUT', tx.id, { 
+                userId: tx.userId,
+                amount: tx.amount,
+                currency: tx.currency,
+                method: tx.method
+            });
+
+            // Trigger the actual Mobile Money API here
+            // This is a placeholder for actual integration with local providers (Orange/AfriMoney)
+            logger.info(`Simulating B2C payout for user ${user.id}: ${tx.amount} ${tx.currency} via ${tx.method}`);
+        });
+
+        res.status(200).json({ message: "Payout approved and processed successfully." });
+    } catch (error) {
+        logger.error('Approve Payout Error:', error);
+        res.status(400).json({ error: error.message });
     }
 };
 

@@ -19,7 +19,7 @@ describe('Mail Server', () => {
       expect(mailServer.config.smtp.port).toBe(25);
       expect(mailServer.config.imap.port).toBe(143);
       expect(mailServer.config.pop3.port).toBe(110);
-      expect(mailServer.config.smtp.hostname).toBe('mail.quantummint.com');
+      expect(mailServer.config.smtp.hostname).toBe('mail.quantummint.net');
     });
 
     test('should use environment variables for configuration', () => {

@@ -66,6 +66,68 @@ exports.activateGroup = async (req, res) => {
 };
 
 /**
+ * Admin/Sponsor: Add users to a group in bulk via Phone Numbers (CSV)
+ */
+exports.bulkAddMembersByPhone = async (req, res) => {
+    try {
+        const { id: groupId } = req.params;
+        const { phoneNumbers } = req.body; // Array of phone numbers
+
+        const group = await UserGroup.findByPk(groupId, {
+            include: [{ model: GroupMember, attributes: ['id', 'phoneNumber', 'userId'] }]
+        });
+        if (!group) return res.status(404).json({ error: 'Group not found' });
+
+        // Check if caller is admin or group sponsor
+        if (req.user.role !== 'admin' && group.sponsorId !== req.user.id) {
+            return res.status(403).json({ error: 'Not authorized to add members to this group' });
+        }
+
+        const currentMemberCount = group.GroupMembers.length;
+        const spaceLeft = group.maxMembers - currentMemberCount;
+
+        if (spaceLeft <= 0) {
+            return res.status(400).json({ error: `Group is full. Max capacity: ${group.maxMembers}` });
+        }
+
+        const phonesToProcess = phoneNumbers.slice(0, spaceLeft);
+         
+         // Find existing users for these phone numbers
+         const users = await User.findAll({ where: { phoneNumber: phonesToProcess } });
+         
+         const existingMemberPhones = group.GroupMembers.map(m => m.phoneNumber);
+         const newPhones = phonesToProcess.filter(p => !existingMemberPhones.includes(p));
+
+         const membersToCreate = newPhones.map(phone => {
+             const user = users.find(u => u.phoneNumber === phone);
+             return {
+                 id: uuidv4(),
+                 groupId,
+                 userId: user ? user.id : null,
+                 phoneNumber: phone,
+                 status: 'active'
+             };
+         });
+
+        if (membersToCreate.length > 0) {
+            await GroupMember.bulkCreate(membersToCreate);
+            logger.info(`[GroupController] ${membersToCreate.length} members added to group ${groupId} by phone`);
+        }
+
+        res.json({
+            success: true,
+            addedCount: membersToCreate.length,
+            totalMembers: currentMemberCount + membersToCreate.length,
+            skippedCount: phoneNumbers.length - membersToCreate.length
+        });
+
+    } catch (error) {
+        logger.error('[GroupController] Bulk Add Members By Phone Error:', error);
+        res.status(500).json({ error: 'Failed to add members' });
+    }
+};
+
+/**
  * Admin/Sponsor: Add users to a group in bulk
  */
 exports.bulkAddMembers = async (req, res) => {
@@ -132,6 +194,10 @@ exports.activateGroupSubscriptions = async (req, res) => {
         });
 
         if (!group) return res.status(404).json({ error: 'Group not found or has no active members' });
+
+        if (req.user.role !== 'admin' && group.sponsorId !== req.user.id) {
+            return res.status(403).json({ error: 'Not authorized to activate subscriptions for this group' });
+        }
 
         const plan = SUBSCRIPTION_PLANS[planId];
         if (!plan) return res.status(400).json({ error: 'Invalid subscription plan' });

@@ -1,8 +1,8 @@
 
 import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { Menu, LogOut } from 'lucide-react';
-import { getCurrentUser } from '@/services/store';
+import { useLocation } from 'react-router-dom';
+import { LogOut } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
 import Sidebar from './Sidebar';
 
 interface LayoutProps {
@@ -12,7 +12,7 @@ interface LayoutProps {
 
 export const Layout: React.FC<LayoutProps> = ({ children, onLogout }) => {
   const { pathname } = useLocation();
-  const user = getCurrentUser();
+  const { user } = useAuth();
 
   return (
     <div className="flex h-screen bg-slate-50 overflow-hidden">

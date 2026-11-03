@@ -1,8 +1,9 @@
 // TTS (Text-to-Speech) Service
 // Handles audio synthesis for book chapters
 
-import api from '../utils/api';
+import api, { type StemProcessResult, type StemSyncCue } from '../utils/api';
 import { WordTimestamp } from '../types';
+import { buildFormulaCues, detectFormulas } from '../utils/text-analysis/formulaDetector';
 
 export interface Voice {
     id: string;
@@ -18,6 +19,8 @@ export interface SynthesisOptions {
     pitch?: number;
     language?: string;
 }
+
+export type { StemProcessResult, StemSyncCue };
 
 import type { VoiceClone, VoiceUploadResponse } from '../types';
 
@@ -80,13 +83,82 @@ class TTSService {
     }
 
     /**
-     * Sanitize text for TTS
+     * Sanitize text for TTS — preserves $…$ / $$…$$ STEM delimiters.
      */
     private sanitizeText(text: string): string {
         return text
             .replace(/<[^>]*>/g, '') // Strip HTML
-            .replace(/\s+/g, ' ')    // Normalize whitespace
+            .replace(/[ \t]+/g, ' ')
+            .replace(/\n{3,}/g, '\n\n')
             .trim();
+    }
+
+    /**
+     * Automatic STEM Recognition + SSML + FormulaPane visual sync cues.
+     * Falls back to client-side formulaDetector when the microservice is offline.
+     */
+    async processText(
+        text: string,
+        voiceMap?: Record<string, string>
+    ): Promise<StemProcessResult> {
+        const sanitized = this.sanitizeText(text);
+        try {
+            return await api.tts.processText(sanitized, voiceMap);
+        } catch (error) {
+            console.warn('STEM TTS analyze unavailable, using local detector', error);
+            const formulas = detectFormulas(sanitized);
+            const cues = buildFormulaCues(sanitized).map((c) => ({
+                ...c,
+                payload: c.payload,
+            }));
+            const segments = formulas.length
+                ? this.buildLocalSegments(sanitized, formulas)
+                : [{ type: 'text', content: sanitized, start: 0, end: sanitized.length }];
+
+            return {
+                segments,
+                complexity: formulas.length * 2,
+                ssml: `<speak>${sanitized}</speak>`,
+                cues,
+                visualSync: true,
+            };
+        }
+    }
+
+    /**
+     * LaTeX / chemistry → spoken form via rules engine.
+     */
+    async narrateFormula(formula: string, type: string = 'math'): Promise<string> {
+        try {
+            const result = await api.tts.narrateFormula(formula, type);
+            return result.spoken;
+        } catch {
+            return formula;
+        }
+    }
+
+    private buildLocalSegments(
+        text: string,
+        formulas: ReturnType<typeof detectFormulas>
+    ): StemProcessResult['segments'] {
+        const segments: StemProcessResult['segments'] = [];
+        let last = 0;
+        for (const f of formulas) {
+            if (f.index > last) {
+                segments.push({ type: 'text', content: text.slice(last, f.index), start: last, end: f.index });
+            }
+            segments.push({
+                type: f.type === 'chemistry' ? 'chemistry' : f.type === 'physics' ? 'physics' : 'math',
+                content: f.content,
+                start: f.index,
+                end: f.end,
+            });
+            last = f.end;
+        }
+        if (last < text.length) {
+            segments.push({ type: 'text', content: text.slice(last), start: last, end: text.length });
+        }
+        return segments;
     }
 
     /**
@@ -341,22 +413,6 @@ class TTSService {
         }
 
         return chunks;
-    }
-
-    /**
-     * Estimate synthesis duration
-     */
-    estimateDuration(text: string, wordsPerMinute: number = 150): number {
-        const words = text.split(/\s+/).length;
-        const minutes = words / wordsPerMinute;
-        return Math.ceil(minutes * 60); // Return in seconds
-    }
-
-    /**
-     * Calculate synthesis cost (if applicable)
-     */
-    calculateCost(text: string, pricePerCharacter: number = 0.000016): number {
-        return text.length * pricePerCharacter;
     }
 
     /**

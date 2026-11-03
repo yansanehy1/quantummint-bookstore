@@ -214,6 +214,16 @@ CREATE TABLE referrals (
 - `GET /voices` - Get available voices
 - `POST /batch` - Batch synthesize multiple chapters
 
+### Studio (`/api/studio`)
+
+- `POST /process-manuscript` - Upload and process manuscript (PDF/TXT/DOCX) with text extraction, chunking, and draft creation
+  - Returns: `uploadId`, `draftId`, `total_chunks`, `preview`, and detailed `diagnostics` with processing times
+  - Errors include: `uploadId` for debugging, `details` explaining the issue, and optional field specifications
+- `POST /generate` - Generate AI audio from manuscript and voice sample
+  - Returns: `generationId`, `audio_url`, and `diagnostics` with timing information
+- `POST /voice/clone` - Create custom AI voice model from voice sample
+- `POST /book/generate` - Generate audiobook from text using voice model
+
 ### Subscriptions (`/api/subscriptions`)
 
 - `GET /current` - Get active subscription
@@ -231,11 +241,22 @@ CREATE TABLE referrals (
 
 ### Payments (`/api/payments`)
 
+- `GET /exchange-rate` - Get current USD→SLL exchange rate
+- `GET /exchange-rates` - Get multiple currency exchange rates (supports multiple currencies via query)
+- `POST /exchange-proxy` - Proxy endpoint for XE.com API to avoid frontend CORS issues
 - `POST /deposit` - Deposit funds
 - `POST /withdraw` - Withdraw funds
 - `GET /balance` - Get wallet balance
 - `GET /transactions` - Get transaction history
 - `POST /payout` - Request creator payout
+- `GET /stripe/connect` - Initialize Stripe Connect OAuth
+- `GET /stripe/callback` - Stripe Connect OAuth callback
+- `DELETE /stripe/disconnect` - Disconnect Stripe account
+- `POST /webhooks/orange` - Orange Money webhook
+- `POST /webhooks/afrimoney` - Afrimoney webhook
+- `POST /webhooks/qmoney` - Qmoney webhook
+- `POST /webhooks/stripe` - Stripe webhook
+- `POST /ussd/callback` - USSD top-up callback
 
 ### Earnings (`/api/earnings`)
 

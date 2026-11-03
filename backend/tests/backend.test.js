@@ -1,27 +1,59 @@
+process.env.ENABLE_PAYGO = 'false';
+
 jest.mock('uuid', () => ({ v4: jest.fn(() => 'uuid-fixed') }));
 
-jest.mock('../models', () => ({
-    Book: {
-        findByPk: jest.fn(),
-    },
-    User: {
-        findByPk: jest.fn(),
-        sequelize: {
-            transaction: jest.fn(async (work) => work({})),
-        },
-    },
-    Purchase: {
-        create: jest.fn().mockResolvedValue({ id: 'purchase-1' }),
-    },
-    Transaction: {
-        create: jest.fn().mockResolvedValue({ id: 'tx-1' }),
-    },
-}));
+jest.mock('../models', () => {
+    const mockTx = {
+        commit: jest.fn().mockResolvedValue(undefined),
+        rollback: jest.fn().mockResolvedValue(undefined),
+        LOCK: { UPDATE: 'UPDATE' },
+    };
+    const localMockTransaction = jest.fn(async (workOrOptions) => {
+        if (typeof workOrOptions === 'function') return workOrOptions(mockTx);
+        return mockTx;
+    });
 
-const { Book, User } = require('../models');
+    return {
+        Book: {
+            findByPk: jest.fn(),
+        },
+        User: {
+            findByPk: jest.fn(),
+            sequelize: {
+                transaction: localMockTransaction,
+            },
+        },
+        Purchase: {
+            create: jest.fn().mockResolvedValue({ id: 'purchase-1' }),
+        },
+        Transaction: {
+            create: jest.fn().mockResolvedValue({ id: 'tx-1' }),
+            findOne: jest.fn(),
+            update: jest.fn().mockResolvedValue([1]),
+        },
+        Wallet: {
+            findByPk: jest.fn(),
+            findOne: jest.fn(),
+        },
+        Referral: {
+            findOne: jest.fn().mockResolvedValue(null),
+        },
+        sequelize: {
+            transaction: localMockTransaction,
+        },
+        __mockTx: mockTx,
+    };
+});
+
+const models = require('../models');
+const { Book, User, Transaction, Wallet, sequelize, __mockTx } = models;
 const purchaseService = require('../services/purchaseService');
 const paymentService = require('../services/paymentService');
 const walletService = require('../services/walletService');
+
+beforeEach(() => {
+    jest.clearAllMocks();
+});
 
 describe('purchaseService', () => {
     it('throws when purchase amount does not match book price', async () => {
@@ -53,35 +85,46 @@ describe('purchaseService', () => {
 
 describe('paymentService.handleStripeWebhook', () => {
     it('completes deposit transaction and credits wallet when payment_intent.succeeded', async () => {
-        const sequelize = {
-            query: jest.fn()
-                .mockResolvedValueOnce([]) // update status
-                .mockResolvedValueOnce([[{ id: 'tx1', userId: 'user1', amount: 5.00, currency: 'USD', type: 'deposit' }]]),
+        const txInstance = {
+            id: 'tx1', userId: 'user1', walletId: 'w1',
+            amount: '5.00', currency: 'USD', type: 'deposit',
+            status: 'processing',
+            save: jest.fn().mockResolvedValue(undefined),
+        };
+        const walletInstance = {
+            id: 'w1', availableBalance: '0.00',
+            save: jest.fn().mockResolvedValue(undefined),
         };
 
-        jest.spyOn(walletService, 'creditWallet').mockResolvedValue(undefined);
+        Transaction.findOne.mockResolvedValueOnce(txInstance);
+        Wallet.findByPk.mockResolvedValueOnce(walletInstance);
 
-        const req = { app: { get: () => sequelize } };
+        const req = {};
         const event = { type: 'payment_intent.succeeded', data: { object: { metadata: { externalRef: 'ref1' } } } };
 
         const result = await paymentService.handleStripeWebhook(req, event);
 
         expect(result).toEqual({ received: true });
-        expect(sequelize.query).toHaveBeenCalledTimes(2);
-        expect(walletService.creditWallet).toHaveBeenCalledWith(sequelize, 'user1', 5.00, 'USD');
-
-        walletService.creditWallet.mockRestore();
+        expect(sequelize.transaction).toHaveBeenCalled();
+        expect(Transaction.findOne).toHaveBeenCalledWith(expect.objectContaining({ where: { externalRef: 'ref1' } }));
+        expect(txInstance.status).toBe('completed');
+        expect(txInstance.save).toHaveBeenCalledWith(expect.objectContaining({ transaction: __mockTx }));
+        expect(Wallet.findByPk).toHaveBeenCalledWith('w1', expect.objectContaining({}));
+        expect(parseFloat(walletInstance.availableBalance)).toBeCloseTo(5.00);
+        expect(walletInstance.save).toHaveBeenCalledWith(expect.objectContaining({ transaction: __mockTx }));
+        expect(__mockTx.commit).toHaveBeenCalled();
     });
 
     it('marks transaction failed when payment_intent.payment_failed', async () => {
-        const sequelize = { query: jest.fn().mockResolvedValue([]) };
-        const req = { app: { get: () => sequelize } };
+        const req = {};
         const event = { type: 'payment_intent.payment_failed', data: { object: { metadata: { externalRef: 'ref1' } } } };
 
         const result = await paymentService.handleStripeWebhook(req, event);
 
         expect(result).toEqual({ received: true });
-        expect(sequelize.query).toHaveBeenCalledTimes(1);
-        expect(sequelize.query).toHaveBeenCalledWith('UPDATE Transactions SET status = ? WHERE externalRef = ?', { replacements: ['failed', 'ref1'] });
+        expect(Transaction.update).toHaveBeenCalledWith(
+            { status: 'failed' },
+            { where: { externalRef: 'ref1' } }
+        );
     });
 });

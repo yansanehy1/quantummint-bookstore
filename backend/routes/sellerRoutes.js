@@ -25,6 +25,13 @@ router.get('/profile', authenticateToken, sellerController.getSellerProfile);
 router.get('/earnings', authenticateToken, sellerController.getEarnings);
 
 /**
+ * @route   GET /api/sellers/stats
+ * @desc    Get creator stats and awards
+ * @access  Private (Seller only)
+ */
+router.get('/stats', authenticateToken, sellerController.getCreatorStats);
+
+/**
  * @route   POST /api/sellers/payout
  * @desc    Request a payout
  * @access  Private (Seller only)

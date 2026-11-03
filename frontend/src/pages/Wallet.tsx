@@ -42,24 +42,35 @@ function BalanceCard({ label, value, sub, gradient, onDeposit, onWithdraw }: {
   onDeposit: () => void; onWithdraw: () => void;
 }) {
   return (
-    <div className={`rounded-2xl p-6 text-white ${gradient} shadow-lg`}>
+    <div className={`relative overflow-hidden rounded-3xl p-6 text-white ${gradient} shadow-2xl transform transition-transform hover:scale-105`}>
+      <div className="absolute -right-10 -top-10 w-56 h-56 bg-white/6 rounded-full blur-3xl transform rotate-45" />
+      <div className="absolute left-0 top-0 w-full h-1 bg-white/10" />
       <div className="flex justify-between items-start mb-6">
         <div>
-          <p className="text-white/70 text-sm mb-1">{label}</p>
-          <p className="text-4xl font-bold tracking-tight">{value}</p>
-          {sub && <p className="text-white/60 text-xs mt-1">{sub}</p>}
+          <p className="text-white/95 text-sm mb-1 uppercase tracking-wider">{label}</p>
+          <p className="text-4xl font-extrabold tracking-tight drop-shadow">{value}</p>
+          {sub && <p className="text-white/85 text-xs mt-1">{sub}</p>}
         </div>
-        <WalletIcon className="w-10 h-10 opacity-20" />
+        <div className="flex flex-col items-end">
+          <div className="w-12 h-12 rounded-full bg-white/12 flex items-center justify-center">
+            <WalletIcon className="w-6 h-6 text-white/90" />
+          </div>
+          <div className="mt-2 text-[10px] text-white/90 font-semibold px-3 py-1 rounded-md bg-white/8 backdrop-blur">Quick Actions</div>
+        </div>
       </div>
       <div className="flex gap-3">
         <button onClick={onDeposit}
-          className="flex-1 flex items-center justify-center gap-2 bg-white/20 hover:bg-white/30 text-white text-sm font-semibold rounded-xl py-2.5 transition-colors">
+          className="flex-1 flex items-center justify-center gap-2 bg-white/20 hover:bg-white/30 text-white text-sm font-semibold rounded-xl py-2.5 transition-colors shadow-md">
           <ArrowDown className="w-4 h-4" /> Deposit
         </button>
         <button onClick={onWithdraw}
-          className="flex-1 flex items-center justify-center gap-2 border border-white/40 hover:bg-white/10 text-white text-sm font-semibold rounded-xl py-2.5 transition-colors">
+          className="flex-1 flex items-center justify-center gap-2 border border-white/30 hover:bg-white/10 text-white text-sm font-semibold rounded-xl py-2.5 transition-colors">
           <ArrowUp className="w-4 h-4" /> Withdraw
         </button>
+      </div>
+      <div className="mt-4 text-xs text-white/85 flex items-center justify-between">
+        <span className="font-medium">Powered by QuantumMint</span>
+        <a href="https://www.xe.com" target="_blank" rel="noreferrer" className="underline text-white/95">XE</a>
       </div>
     </div>
   );
@@ -99,7 +110,7 @@ export default function Wallet() {
   const [historyFilters, setHistoryFilters] = useState<{ type?: string; method?: string; status?: string }>({});
   const [historyLoading, setHistoryLoading] = useState(false);
 
-  const { rate: exchangeRate } = useExchangeRate();
+  const { rate: exchangeRate, sourceUrl: exchangeSourceUrl } = useExchangeRate();
 
   // ─ Refunds state
   const [eligiblePurchases, setEligiblePurchases] = useState<EligiblePurchase[]>([]);
@@ -283,6 +294,7 @@ export default function Wallet() {
             <p className="text-gray-500 text-sm mt-1">
               Manage deposits, withdrawals, and payment methods
               <span className="ml-2 text-amber-600 font-medium">· 1 USD = {exchangeRate.toLocaleString()} SLL</span>
+              <a href={exchangeSourceUrl} target="_blank" rel="noreferrer" className="ml-3 text-xs text-slate-500 underline">(rate source: XE)</a>
             </p>
           </div>
           <button onClick={loadBalance} disabled={balanceLoading}
@@ -301,7 +313,7 @@ export default function Wallet() {
             label="SLL Balance"
             value={`Le ${(balanceLoading ? 0 : balanceSLL).toLocaleString()}`}
             sub={`≈ $${((balanceSLL || 0) / exchangeRate).toFixed(2)} USD`}
-            gradient="bg-gradient-to-br from-amber-500 to-orange-600"
+            gradient="bg-gradient-to-br from-rose-500 via-amber-400 to-orange-600"
             onDeposit={() => { setActiveTab("deposit"); setDepositMethod("orange_money"); }}
             onWithdraw={() => { setActiveTab("withdraw"); setWithdrawMethod("orange_money"); }}
           />
@@ -309,7 +321,7 @@ export default function Wallet() {
             label="USD Balance"
             value={`$${(balanceLoading ? 0 : balanceUSD).toFixed(2)}`}
             sub={`≈ Le ${((balanceUSD || 0) * exchangeRate).toLocaleString()}`}
-            gradient="bg-gradient-to-br from-violet-600 to-purple-700"
+            gradient="bg-gradient-to-br from-indigo-500 via-violet-600 to-pink-500"
             onDeposit={() => { setActiveTab("deposit"); setDepositMethod("stripe"); }}
             onWithdraw={() => { setActiveTab("withdraw"); setWithdrawMethod("stripe"); }}
           />

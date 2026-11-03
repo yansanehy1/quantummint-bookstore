@@ -1,10 +1,11 @@
-const axios = require('axios');
 const { uuidv4 } = require('../utils/id');
 const { main: logger } = require('../utils/logger');
 const walletService = require('./walletService');
+const axios = require('axios');
+const { Wallet, Transaction, User, sequelize, Referral } = require('../models');
 
 /**
- * Mobile Money API Integration (Mock/Stub for specific providers)
+ * Mobile Money API Integration (Mock/Stub for specific providers).
  * In production, these would use actual provider SDKs or API endpoints.
  */
 const MOBILE_MONEY_PROVIDERS = {
@@ -37,10 +38,11 @@ async function callMobileMoneyAPI(provider, data) {
 }
 
 const PAYMENT_CONFIGS = {
-    orange_money: { currency: 'SLL', minDeposit: 10, maxDeposit: 500000, minWithdrawal: 10, maxWithdrawal: 1000000, depositFee: 0, withdrawalFee: 0 },
-    afrimoney: { currency: 'SLL', minDeposit: 10, maxDeposit: 750000, minWithdrawal: 10, maxWithdrawal: 1500000, depositFee: 0, withdrawalFee: 0 },
-    qmoney: { currency: 'SLL', minDeposit: 10, maxDeposit: 1000000, minWithdrawal: 10, maxWithdrawal: 2000000, depositFee: 0, withdrawalFee: 0 },
+    orange_money: { currency: 'SLL', minDeposit: 10, maxDeposit: 500000, minWithdrawal: 50, maxWithdrawal: 1000000, depositFee: 0, withdrawalFee: 0 },
+    afrimoney: { currency: 'SLL', minDeposit: 10, maxDeposit: 750000, minWithdrawal: 50, maxWithdrawal: 1500000, depositFee: 0, withdrawalFee: 0 },
+    qmoney: { currency: 'SLL', minDeposit: 10, maxDeposit: 1000000, minWithdrawal: 50, maxWithdrawal: 2000000, depositFee: 0, withdrawalFee: 0 },
     stripe: { currency: 'USD', minDeposit: 1, maxDeposit: 10000, minWithdrawal: 5, maxWithdrawal: null, depositFee: 2.9, depositFeeFixed: 0.30, withdrawalFee: 5 },
+    ussd: { currency: 'SLE', minDeposit: 1, maxDeposit: 1000, minWithdrawal: 50, maxWithdrawal: 1000, depositFee: 0, withdrawalFee: 0 },
 };
 
 function validateAmount(method, amount, direction) {
@@ -75,13 +77,22 @@ function getSequelizeFromReq(req) {
 }
 
 // create transaction row in database
-async function createTransaction(sequelize, data) {
-    const { userId, type, amount, currency, paymentMethod, platformFee, externalRef, phoneNumber, description } = data;
-    await sequelize.query(
-        `INSERT INTO Transactions (id, userId, type, amount, currency, paymentMethod, platformFee, externalRef, phoneNumber, description, status)
-       VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?, ?, ?, 'processing')`,
-        { replacements: [userId, type, amount, currency, paymentMethod, platformFee, externalRef, phoneNumber || null, description] }
-    );
+async function createTransactionInDB(data) {
+    const { userId, type, amount, currency, paymentMethod, platformFee, externalRef, phoneNumber, description, walletId } = data;
+    return await Transaction.create({
+        id: uuidv4(),
+        userId,
+        walletId,
+        type,
+        amount,
+        currency,
+        paymentMethod,
+        platformFee,
+        externalRef,
+        phoneNumber,
+        description,
+        status: 'processing'
+    });
 }
 
 exports.initiateDeposit = async (req, userId, method, amount, phoneNumber) => {
@@ -94,13 +105,16 @@ exports.initiateDeposit = async (req, userId, method, amount, phoneNumber) => {
         throw new Error('Phone number is required for mobile money deposits');
     }
 
+    const wallet = await Wallet.findOne({ where: { userId } });
+    if (!wallet) throw new Error('Wallet not found');
+
     const { fee } = calcDepositFee(method, amountNum);
     const externalRef = `QM-${Date.now()}-${uuidv4().slice(0, 8).toUpperCase()}`;
     const txCurrency = PAYMENT_CONFIGS[method].currency;
-    const sequelize = getSequelizeFromReq(req);
 
-    await createTransaction(sequelize, {
+    await createTransactionInDB({
         userId,
+        walletId: wallet.id,
         type: 'deposit',
         amount: amountNum,
         currency: txCurrency,
@@ -133,29 +147,25 @@ exports.initiateDeposit = async (req, userId, method, amount, phoneNumber) => {
     return { success: true, externalRef, message: 'Stripe payment initiated. Complete the card form.', amount: amountNum, currency: 'USD', fee, status: 'processing' };
 };
 
-exports.initiateWithdrawal = async (req, userId, method, amount, phoneNumber) => {
+exports.initiateWithdrawal = async (req, userId, userRole, method, amount, phoneNumber) => {
     if (!PAYMENT_CONFIGS[method]) throw new Error('Invalid payment method');
     const amountNum = parseFloat(amount);
     if (isNaN(amountNum) || amountNum <= 0) throw new Error('Invalid amount');
     validateAmount(method, amountNum, 'withdrawal');
 
     const txCurrency = PAYMENT_CONFIGS[method].currency;
-    const sequelize = getSequelizeFromReq(req);
 
-    const [wallets] = await sequelize.query('SELECT * FROM Wallets WHERE userId = ?', { replacements: [userId] });
-    const wallet = wallets[0];
+    const wallet = await Wallet.findOne({ where: { userId } });
     if (!wallet) throw new Error('Wallet not found');
 
-    if (txCurrency === 'SLL' && wallet.balanceSLL < amountNum) {
-        throw new Error(`Insufficient SLL balance. Available: Le ${parseFloat(wallet.balanceSLL).toLocaleString()}`);
-    }
-    if (txCurrency === 'USD' && wallet.balanceUSD < amountNum) {
-        throw new Error(`Insufficient USD balance. Available: $${parseFloat(wallet.balanceUSD).toFixed(2)}`);
+    if (txCurrency === 'SLL' && wallet.availableBalance < amountNum) {
+        throw new Error(`Insufficient SLL balance. Available: Le ${parseFloat(wallet.availableBalance).toLocaleString()}`);
     }
 
     if (method === 'stripe') {
-        const [methods] = await sequelize.query('SELECT * FROM PaymentMethods WHERE userId = ? AND type = ? AND isActive = 1', { replacements: [userId, 'stripe'] });
-        if (!methods[0]?.stripeAccountId) {
+        const { Seller } = require('../models');
+        const seller = await Seller.findOne({ where: { userId } });
+        if (!seller || !seller.stripeAccountId) {
             throw new Error('No connected Stripe account. Please connect Stripe first.');
         }
     }
@@ -163,23 +173,29 @@ exports.initiateWithdrawal = async (req, userId, method, amount, phoneNumber) =>
     const { fee, netAmount } = calcWithdrawalFee(method, amountNum);
     const externalRef = `QM-WD-${Date.now()}-${uuidv4().slice(0, 8).toUpperCase()}`;
 
-    if (txCurrency === 'SLL') {
-        await sequelize.query('UPDATE Wallets SET balanceSLL = balanceSLL - ? WHERE userId = ?', { replacements: [amountNum, userId] });
-    } else {
-        await sequelize.query('UPDATE Wallets SET balanceUSD = balanceUSD - ? WHERE userId = ?', { replacements: [amountNum, userId] });
-    }
+    const t = await sequelize.transaction();
+    try {
+        wallet.availableBalance = parseFloat(wallet.availableBalance) - amountNum;
+        await wallet.save({ transaction: t });
 
-    await createTransaction(sequelize, {
-        userId,
-        type: 'withdrawal',
-        amount: amountNum,
-        currency: txCurrency,
-        paymentMethod: method,
-        platformFee: fee,
-        externalRef,
-        phoneNumber,
-        description: `Withdrawal of ${txCurrency === 'SLL' ? 'Le' : '$'} ${amountNum.toLocaleString()} via ${method.replace(/_/g, ' ')}`
-    });
+        await createTransactionInDB({
+            userId,
+            walletId: wallet.id,
+            type: 'withdrawal',
+            amount: -amountNum,
+            currency: txCurrency,
+            paymentMethod: method,
+            platformFee: fee,
+            externalRef,
+            phoneNumber,
+            description: `${userRole.toUpperCase()} Withdrawal of ${txCurrency === 'SLL' ? 'Le' : '$'} ${amountNum.toLocaleString()} via ${method.replace(/_/g, ' ')}`
+        }, { transaction: t });
+
+        await t.commit();
+    } catch (err) {
+        await t.rollback();
+        throw err;
+    }
 
     return {
         success: true,
@@ -196,41 +212,171 @@ exports.initiateWithdrawal = async (req, userId, method, amount, phoneNumber) =>
 };
 
 exports.handleMobileMoneyWebhook = async (req, payload) => {
-    const { reference, status } = payload || {};
+    const { reference, status, amount } = payload || {};
     if (!reference || !status) throw new Error('Invalid webhook payload');
 
-    const sequelize = getSequelizeFromReq(req);
     const txStatus = status === 'SUCCESS' || status === 'SUCCESSFUL' ? 'completed' : 'failed';
 
-    await sequelize.query('UPDATE Transactions SET status = ? WHERE externalRef = ?', { replacements: [txStatus, reference] });
+    const t = await sequelize.transaction();
+    try {
+        const tx = await Transaction.findOne({ where: { externalRef: reference }, lock: t.LOCK.UPDATE, transaction: t });
+        if (!tx) throw new Error('Transaction not found');
 
-    if (txStatus === 'completed') {
-        const [txRows] = await sequelize.query('SELECT * FROM Transactions WHERE externalRef = ?', { replacements: [reference] });
-        const tx = txRows[0];
-        if (tx && tx.type === 'deposit') {
-            await walletService.creditWallet(sequelize, tx.userId, tx.amount, tx.currency);
+        if (tx.status !== 'processing') {
+            await t.rollback();
+            return { received: true, alreadyProcessed: true };
         }
+
+        tx.status = txStatus;
+        await tx.save({ transaction: t });
+
+        if (txStatus === 'completed' && tx.type === 'deposit') {
+            const wallet = await Wallet.findByPk(tx.walletId, { lock: t.LOCK.UPDATE, transaction: t });
+            if (wallet) {
+                wallet.availableBalance = parseFloat(wallet.availableBalance) + parseFloat(tx.amount);
+                await wallet.save({ transaction: t });
+
+                // Check for pending referral bonus on first top-up
+                await triggerReferralBonus(tx.userId, wallet, t);
+            }
+        }
+
+        await t.commit();
+        return { received: true };
+    } catch (err) {
+        await t.rollback();
+        throw err;
+    }
+};
+
+/**
+ * Trigger referral bonuses for both referrer and referred user
+ */
+async function triggerReferralBonus(userId, referredWallet, transaction) {
+    const referral = await Referral.findOne({
+        where: { referredId: userId, status: 'pending' },
+        lock: transaction.LOCK.UPDATE,
+        transaction
+    });
+
+    if (referral) {
+        const referrerWallet = await Wallet.findOne({
+            where: { userId: referral.referrerId },
+            lock: transaction.LOCK.UPDATE,
+            transaction
+        });
+
+        if (referrerWallet) {
+            referrerWallet.availableBalance = parseFloat(referrerWallet.availableBalance) + parseFloat(referral.rewardAmount);
+            await referrerWallet.save({ transaction });
+
+            await Transaction.create({
+                id: uuidv4(),
+                userId: referral.referrerId,
+                walletId: referrerWallet.id,
+                type: 'referral_bonus',
+                amount: referral.rewardAmount,
+                currency: referrerWallet.currency,
+                status: 'completed',
+                description: `Referral bonus for user ${userId}`
+            }, { transaction });
+
+            await referral.update({ status: 'completed' }, { transaction });
+            logger.info(`[Referral] Paid ${referral.rewardAmount} SLE bonus to user ${referral.referrerId} for referring ${userId}`);
+
+            // DUAL-REWARD LOGIC: Also give a welcome bonus to the New User (Referee)
+            referredWallet.availableBalance = parseFloat(referredWallet.availableBalance) + parseFloat(referral.rewardAmount);
+            await referredWallet.save({ transaction });
+
+            await Transaction.create({
+                id: uuidv4(),
+                userId,
+                walletId: referredWallet.id,
+                type: 'referral_bonus',
+                amount: referral.rewardAmount,
+                currency: referredWallet.currency,
+                status: 'completed',
+                description: 'Welcome bonus from referral code'
+            }, { transaction });
+        }
+    }
+}
+
+exports.handleStripeWebhook = async (req, event) => {
+    if (event.type === 'payment_intent.succeeded') {
+        const pi = event.data.object;
+        const reference = pi.metadata?.externalRef;
+        
+        const t = await sequelize.transaction();
+        try {
+            const tx = await Transaction.findOne({ where: { externalRef: reference }, lock: t.LOCK.UPDATE, transaction: t });
+            if (tx && tx.status === 'processing') {
+                tx.status = 'completed';
+                await tx.save({ transaction: t });
+
+                const wallet = await Wallet.findByPk(tx.walletId, { lock: t.LOCK.UPDATE, transaction: t });
+                if (wallet) {
+                    wallet.availableBalance = parseFloat(wallet.availableBalance) + parseFloat(tx.amount);
+                    await wallet.save({ transaction: t });
+
+                    // Trigger referral bonus on successful Stripe deposit too
+                    await triggerReferralBonus(tx.userId, wallet, t);
+                }
+            }
+            await t.commit();
+        } catch (err) {
+            await t.rollback();
+            throw err;
+        }
+    } else if (event.type === 'payment_intent.payment_failed') {
+        const pi = event.data.object;
+        await Transaction.update({ status: 'failed' }, { where: { externalRef: pi.metadata?.externalRef } });
     }
     return { received: true };
 };
 
-exports.handleStripeWebhook = async (req, payload) => {
-    const event = payload || {};
-    const sequelize = getSequelizeFromReq(req);
+exports.processUSSDTopup = async (req, phone_number, amount, external_ref) => {
+    const t = await sequelize.transaction();
+    try {
+        const user = await User.findOne({ where: { phoneNumber: phone_number }, transaction: t });
+        if (!user) throw new Error('User not found');
 
-    if (event.type === 'payment_intent.succeeded') {
-        const pi = event.data.object;
-        await sequelize.query('UPDATE Transactions SET status = ? WHERE externalRef = ?', { replacements: ['completed', pi.metadata?.externalRef] });
-        const [txRows] = await sequelize.query('SELECT * FROM Transactions WHERE externalRef = ?', { replacements: [pi.metadata?.externalRef] });
-        const tx = txRows[0];
-        if (tx) {
-            await walletService.creditWallet(sequelize, tx.userId, tx.amount, tx.currency);
+        const wallet = await Wallet.findOne({ where: { userId: user.id }, lock: t.LOCK.UPDATE, transaction: t });
+        if (!wallet) throw new Error('Wallet not found');
+
+        // Check for idempotency
+        const existingTx = await Transaction.findOne({ where: { externalRef: external_ref }, transaction: t });
+        if (existingTx) {
+            await t.rollback();
+            return { success: true, alreadyProcessed: true };
         }
-    } else if (event.type === 'payment_intent.payment_failed') {
-        const pi = event.data.object;
-        await sequelize.query('UPDATE Transactions SET status = ? WHERE externalRef = ?', { replacements: ['failed', pi.metadata?.externalRef] });
+
+        const amountNum = parseFloat(amount);
+        wallet.availableBalance = parseFloat(wallet.availableBalance) + amountNum;
+        await wallet.save({ transaction: t });
+
+        await Transaction.create({
+            id: uuidv4(),
+            userId: user.id,
+            walletId: wallet.id,
+            amount: amountNum,
+            type: 'deposit',
+            currency: 'SLE',
+            paymentMethod: 'ussd',
+            externalRef: external_ref,
+            status: 'completed',
+            description: 'USSD Top-up'
+        }, { transaction: t });
+
+        // Trigger referral bonus on USSD top-up
+        await triggerReferralBonus(user.id, wallet, t);
+
+        await t.commit();
+        return { success: true, new_balance: wallet.availableBalance };
+    } catch (err) {
+        await t.rollback();
+        throw err;
     }
-    return { received: true };
 };
 
 // Stripe Connect helpers

@@ -2,14 +2,21 @@
 // Centralized error handling middleware for Express
 const Sentry = require("@sentry/node");
 
-function errorHandler(err, req, res, next) {
-    // Attach correlation ID to Sentry scope
-    if (req.correlationId) {
-        Sentry.configureScope(scope => {
+function configureSentryScope(req) {
+    const hub = typeof Sentry.getCurrentHub === 'function' ? Sentry.getCurrentHub() : null;
+    const configureScope = hub?.configureScope || Sentry.configureScope;
+
+    if (typeof configureScope === 'function' && req?.correlationId) {
+        configureScope(scope => {
             scope.setTag("correlation_id", req.correlationId);
             scope.setUser({ id: req.user?.id || 'anonymous' });
         });
     }
+}
+
+function errorHandler(err, req, res, next) {
+    // Attach correlation ID to Sentry scope if available
+    configureSentryScope(req);
 
     // log differently depending on environment
     console.error(`[Error] [CID: ${req.correlationId || 'N/A'}]`, err.stack || err);

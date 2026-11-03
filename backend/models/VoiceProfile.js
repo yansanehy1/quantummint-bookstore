@@ -15,6 +15,10 @@ module.exports = (sequelize) => {
             type: DataTypes.STRING,
             allowNull: false
         },
+        type: {
+            type: DataTypes.ENUM('PREMADE', 'CLONED'),
+            defaultValue: 'PREMADE'
+        },
         provider: {
             type: DataTypes.STRING,
             defaultValue: 'azure'

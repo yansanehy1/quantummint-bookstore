@@ -35,7 +35,7 @@ class QuantumMintIntegration {
         serviceId: service.id,
         serviceName: service.name,
         permissions: ['email:send', 'email:status', 'user:create'],
-        defaultFrom: `noreply@quantummint.com`,
+        defaultFrom: `noreply@quantummint.net`,
         iat: Math.floor(Date.now() / 1000)
       },
       process.env.JWT_SECRET || 'quantum-mail-secret',

@@ -6,6 +6,47 @@ QuantumMint Bookstore supports four payment methods for deposits and withdrawals
 
 ---
 
+## 💱 Exchange Rate & Currency Conversion
+
+### Live Exchange Rates
+
+The platform provides real-time exchange rates for all conversions between USD and SLL (Sierra Leone Leones).
+
+**Public Endpoints (no authentication required):**
+
+- `GET /api/payments/exchange-rate` - Get current USD→SLL rate with caching (1 hour TTL)
+- `GET /api/payments/exchange-rates?currencies=USD,EUR,GBP,NGN,KES` - Get multiple currency rates
+- `POST /api/payments/exchange-proxy` - Proxy endpoint to XE.com API (avoids frontend CORS issues)
+
+**Configuration:**
+
+```env
+# Exchange rate provider (default: exchangerate.host)
+EXCHANGE_RATE_PROVIDER=exchangerate  # or "xe" for XE.com
+
+# XE.com API key (required if using XE.com)
+XE_API_KEY=your_xe_api_key
+
+# Cache TTL (default: 3600000 ms = 1 hour)
+EXCHANGE_RATE_CACHE_TTL_MS=3600000
+
+# Fallback rate if API unavailable (default: 59 SLL/USD)
+FALLBACK_SLL_TO_USD=59
+```
+
+**Example Response:**
+
+```json
+{
+  "rate": 12500,
+  "currency": "SLL",
+  "base": "USD",
+  "timestamp": "2026-05-25T10:30:00Z"
+}
+```
+
+---
+
 ## 💳 Supported Payment Methods
 
 ### 1. 🟠 Orange Money

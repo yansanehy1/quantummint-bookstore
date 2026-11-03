@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, BrainCircuit, BookOpen, Sigma, Mic } from 'lucide-react';
+import { Search, BrainCircuit, BookOpen, Sigma, Mic, X } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import api from '../utils/api';
+import { useAuth } from '../contexts/AuthContext';
 import type { SearchResults, Book, ConceptDefinition } from '../types/types';
 
 const Home: React.FC = () => {
     const navigate = useNavigate();
+    const { isAuthenticated, user } = useAuth();
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
     const [isSearching, setIsSearching] = useState(false);
@@ -39,28 +41,38 @@ const Home: React.FC = () => {
         <div className="min-h-screen flex flex-col bg-gray-50 font-sans">
             {/* Header/Navbar */}
             <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-sm border-b border-gray-200 shadow-sm">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+                <div className="max-w-7xl auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
                     <div className="flex items-center gap-3 cursor-pointer" onClick={() => handleNavigation('/')}>
                         <img src="/logo.png" alt="QuantumMint Logo" className="w-10 h-10 rounded-lg object-contain" />
                         <div className="text-2xl font-bold">
-                            <span className="text-amber-600">Quantummint Bookstore</span>{' '}
-                            <span className="text-slate-700">- QuantumMint</span>
+                            <span className="text-amber-600">QuantumMint Bookstore</span>
                         </div>
                     </div>
                     <nav className="hidden md:flex space-x-6">
                         <button onClick={() => handleNavigation('/library')} className="text-gray-600 hover:text-amber-600 font-medium transition">
                             Library
                         </button>
+                        <button onClick={() => handleNavigation('/marketplace')} className="text-gray-600 hover:text-amber-600 font-medium transition">
+                            Marketplace
+                        </button>
                         <button onClick={() => handleNavigation('/studio')} className="text-gray-600 hover:text-amber-600 font-medium transition">
                             Creator
                         </button>
-                        <button onClick={() => handleNavigation('/analytics')} className="text-gray-600 hover:text-amber-600 font-medium transition">
-                            Analytics
-                        </button>
                     </nav>
-                    <Button size="md" variant="secondary" onClick={() => handleNavigation('/login')}>
-                        Sign In
-                    </Button>
+                    <div className="flex items-center gap-4">
+                        {isAuthenticated ? (
+                            <div className="flex items-center gap-3">
+                                <span className="text-sm font-medium text-slate-700 hidden sm:block">Welcome, {user?.name}</span>
+                                <Button size="md" variant="primary" onClick={() => handleNavigation('/library')}>
+                                    Go to Library
+                                </Button>
+                            </div>
+                        ) : (
+                            <Button size="md" variant="secondary" onClick={() => handleNavigation('/login')}>
+                                Sign In
+                            </Button>
+                        )}
+                    </div>
                 </div>
             </header>
 

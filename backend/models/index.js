@@ -23,6 +23,13 @@ const RefundRequestModel = require('./RefundRequest');
 const UserGroupModel = require('./UserGroup');
 const GroupMemberModel = require('./GroupMember');
 const BookDraftModel = require('./BookDraft');
+const WalletModel = require('./Wallet');
+const AwardModel = require('./Award');
+const UserAwardModel = require('./UserAward');
+const OrganizationModel = require('./Organization');
+const PromoCodeModel = require('./PromoCode');
+const SupportTicketModel = require('./SupportTicket');
+const TicketMessageModel = require('./TicketMessage');
 
 module.exports = (sequelize) => {
     // Initialize models
@@ -47,16 +54,57 @@ module.exports = (sequelize) => {
     const UserGroup = UserGroupModel(sequelize);
     const GroupMember = GroupMemberModel(sequelize);
     const BookDraft = BookDraftModel(sequelize);
+    const Wallet = WalletModel(sequelize);
+    const Award = AwardModel(sequelize);
+    const UserAward = UserAwardModel(sequelize);
+    const Organization = OrganizationModel(sequelize);
+    const PromoCode = PromoCodeModel(sequelize);
+    const SupportTicket = SupportTicketModel(sequelize);
+    const TicketMessage = TicketMessageModel(sequelize);
 
     // Define Associations
+
+    // Support Ticket Associations
+    User.hasMany(SupportTicket, { foreignKey: 'userId', as: 'Tickets' });
+    SupportTicket.belongsTo(User, { foreignKey: 'userId', as: 'User' });
+    
+    User.hasMany(SupportTicket, { foreignKey: 'assignedTo', as: 'AssignedTickets' });
+    SupportTicket.belongsTo(User, { foreignKey: 'assignedTo', as: 'Assignee' });
+
+    SupportTicket.hasMany(TicketMessage, { foreignKey: 'ticketId', as: 'Messages' });
+    TicketMessage.belongsTo(SupportTicket, { foreignKey: 'ticketId', as: 'Ticket' });
+
+    User.hasMany(TicketMessage, { foreignKey: 'senderId', as: 'SentMessages' });
+    TicketMessage.belongsTo(User, { foreignKey: 'senderId', as: 'Sender' });
+
+    // PromoCode <-> User (Creator who owns the code)
+    User.hasMany(PromoCode, { foreignKey: 'creatorId' });
+    PromoCode.belongsTo(User, { foreignKey: 'creatorId' });
+
+    // Organization <-> User (CUG)
+    Organization.hasMany(User, { foreignKey: 'cugId' });
+    User.belongsTo(Organization, { foreignKey: 'cugId' });
+
+    // User <-> Award (Many-to-Many via UserAward)
+    // User <-> Award (Many-to-Many via UserAward)
+    User.belongsToMany(Award, { through: UserAward, foreignKey: 'userId' });
+    Award.belongsToMany(User, { through: UserAward, foreignKey: 'awardId' });
+
+    // User <-> Wallet
+    User.hasOne(Wallet, { foreignKey: 'userId' });
+    Wallet.belongsTo(User, { foreignKey: 'userId' });
+
+    // Wallet <-> Transaction
+    Wallet.hasMany(Transaction, { foreignKey: 'walletId' });
+    Transaction.belongsTo(Wallet, { foreignKey: 'walletId' });
 
     // User <-> BookDraft
     User.hasMany(BookDraft, { foreignKey: 'userId' });
     BookDraft.belongsTo(User, { foreignKey: 'userId' });
 
     // User <-> Purchase
-    User.hasMany(Purchase);
-    Purchase.belongsTo(User);
+    User.hasMany(Purchase, { foreignKey: 'userId' });
+    Purchase.belongsTo(User, { foreignKey: 'userId' });
 
     // User <-> RefundRequest
     User.hasMany(RefundRequest, { foreignKey: 'userId' });
@@ -91,8 +139,8 @@ module.exports = (sequelize) => {
     GroupMember.belongsTo(User, { foreignKey: 'userId' });
 
     // Book <-> Purchase
-    Book.hasMany(Purchase);
-    Purchase.belongsTo(Book);
+    Book.hasMany(Purchase, { foreignKey: 'bookId' });
+    Purchase.belongsTo(Book, { foreignKey: 'bookId' });
 
     // User <-> Transaction
     User.hasMany(Transaction, { foreignKey: 'userId' });
@@ -196,6 +244,10 @@ module.exports = (sequelize) => {
         UserGroup,
         GroupMember,
         BookDraft,
+        Wallet,
+        Award,
+        UserAward,
+        Organization,
         sequelize,
     };
 

@@ -73,6 +73,8 @@ export interface Book {
   rating: number;
   category: string;
   genre?: string;
+  status?: 'draft' | 'published' | 'archived';
+  pageCount?: number;
   reviews: Review[];
   chapters: Chapter[];
   content?: SyncPoint[];
@@ -96,6 +98,7 @@ export interface User {
   };
   avatarUrl?: string;
   status?: 'Active' | 'Suspended' | 'Pending';
+  kyc_status?: 'unverified' | 'pending' | 'approved' | 'rejected';
 }
 
 export interface Transaction {

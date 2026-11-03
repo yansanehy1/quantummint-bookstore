@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from stem_parser import STEMParser
 from ssml_gen import SSMLGenerator
 from formula_narrator import FormulaNarrator
+from fragment_cache import FragmentCache
 
 # Load environment variables
 load_dotenv()
@@ -23,7 +24,7 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("tts-service")
 
-app = FastAPI(title="QuantumMint TTS Orchestration Service")
+app = FastAPI(title="QuantumMint Extended STEM TTS Orchestration Service")
 
 # CORS Configuration
 frontend_url = os.getenv('FRONTEND_URL', 'http://localhost:5173')
@@ -39,8 +40,9 @@ app.add_middleware(
 parser = STEMParser()
 ssml_gen = SSMLGenerator()
 formula_narrator = FormulaNarrator()
+frag_cache = FragmentCache()
 
-# Redis Configuration
+# Redis Configuration (full-passage + fragment cache)
 redis_host = os.getenv('REDIS_HOST', 'localhost')
 redis_port = int(os.getenv('REDIS_PORT', 6379))
 redis_password = os.getenv('REDIS_PASSWORD')
@@ -90,11 +92,60 @@ class TTSResponse(BaseModel):
     word_boundaries: Optional[List[Dict[str, Any]]] = None
     complexity: float
     duration_seconds: float
+    cues: Optional[List[Dict[str, Any]]] = None
+    ssml: Optional[str] = None
+    fragment_hits: Optional[int] = 0
+
+class ProcessOnlyRequest(BaseModel):
+    text: str
+    voice_map: Optional[Dict[str, str]] = None
+
+class NarrateRequest(BaseModel):
+    formula: str
+    type: Optional[str] = "math"
 
 # Helper functions
 def get_cache_key(text: str, voice: str, speed: float):
     key_str = f"{text}:{voice}:{speed}"
     return hashlib.sha256(key_str.encode()).hexdigest()
+
+
+def enrich_and_segment(text: str) -> List[Dict[str, Any]]:
+    """Full STEM segmentation with spoken forms for visual sync + SSML."""
+    segments = parser.segment_text(text)
+    if not segments:
+        segments = [{
+            "type": "narrative",
+            "content": text,
+            "original": text,
+            "start": 0,
+            "end": len(text),
+            "complexity": 0.0,
+            "context": "neutral",
+        }]
+    for seg in segments:
+        stype = seg.get("type")
+        if stype in ("math", "chemistry", "physics"):
+            seg["spoken"] = formula_narrator.narrate(seg.get("content", ""), formula_type=stype)
+            if not seg.get("complexity"):
+                seg["complexity"] = formula_narrator.estimate_complexity(seg.get("content", ""))
+    return segments
+
+
+def warm_fragment_cache(segments: List[Dict[str, Any]], voice: str = "default", speed: float = 1.0) -> int:
+    """Reuse Redis-cached formula audio fragments; count hits for telemetry."""
+    hits = 0
+    for seg in segments:
+        if seg.get("type") not in ("math", "chemistry", "physics"):
+            continue
+        key_text = seg.get("spoken") or seg.get("content") or ""
+        cached = frag_cache.get_audio(key_text, voice, speed)
+        if cached:
+            hits += 1
+            seg["fragment_cached"] = True
+        else:
+            seg["fragment_cached"] = False
+    return hits
 
 async def synthesize_speech_azure_stream(ssml: str, output_format: str):
     if not AZURE_SPEECH_KEY or not AZURE_SPEECH_REGION:
@@ -169,13 +220,15 @@ async def synthesize_speech_azure(ssml: str, output_format: str, personal_voice_
         raise HTTPException(status_code=500, detail=f"Speech synthesis failed: {result.reason}")
 
 def calculate_complexity(segments: List[Dict[str, Any]]) -> float:
-    score = 0
+    score = 0.0
     for seg in segments:
-        if seg["type"] == "math":
+        score += float(seg.get("complexity") or 0.0)
+        t = seg.get("type")
+        if t in ("math", "physics"):
             score += 2.0
-        elif seg["type"] == "chemistry":
+        elif t == "chemistry":
             score += 1.5
-        elif seg["type"] == "step":
+        elif t == "step":
             score += 1.0
     return min(score, 10.0)
 
@@ -185,6 +238,16 @@ class MultiTTSRequest(BaseModel):
     book_id: Optional[str] = None
 
 # Endpoints
+@app.get("/tts/health")
+async def tts_health():
+    return {
+        "status": "ok",
+        "service": "quantummint-stem-tts",
+        "redis": frag_cache.available,
+        "azure_configured": bool(AZURE_SPEECH_KEY and AZURE_SPEECH_REGION),
+    }
+
+
 @app.post("/tts/breakdown", response_model=BreakdownResponse)
 async def breakdown_formula(request: BreakdownRequest):
     """
@@ -192,6 +255,38 @@ async def breakdown_formula(request: BreakdownRequest):
     """
     tokens = formula_narrator.get_breakdown(request.formula)
     return BreakdownResponse(formula=request.formula, tokens=tokens)
+
+
+@app.post("/tts/narrate")
+async def narrate_formula(request: NarrateRequest):
+    """LaTeX-to-speech rules engine endpoint."""
+    spoken = formula_narrator.narrate(request.formula, formula_type=request.type or "math")
+    return {
+        "formula": request.formula,
+        "type": request.type,
+        "spoken": spoken,
+        "complexity": formula_narrator.estimate_complexity(request.formula),
+        "tokens": formula_narrator.get_breakdown(request.formula),
+    }
+
+
+@app.post("/tts/analyze")
+async def analyze_text(request: ProcessOnlyRequest):
+    """
+    Automatic STEM Recognition + SSML + FormulaPane visual sync cues
+    without audio synthesis (fast path for players / studio).
+    """
+    segments = enrich_and_segment(request.text)
+    complexity = calculate_complexity(segments)
+    ssml = ssml_gen.generate_ssml(segments, voice_map=request.voice_map, complexity=complexity)
+    cues = parser.build_visual_sync_cues(segments)
+    return {
+        "segments": segments,
+        "complexity": complexity,
+        "ssml": ssml,
+        "cues": cues,
+        "visualSync": True,
+    }
 
 @app.post("/tts/multi")
 async def process_multi_tts(request: MultiTTSRequest, background_tasks: BackgroundTasks):
@@ -212,7 +307,9 @@ async def process_multi_tts(request: MultiTTSRequest, background_tasks: Backgrou
     ssml = ssml_gen.generate_ssml(segments_data)
     
     # Synthesize
-    audio_data, duration = await synthesize_speech_azure(ssml, "audio-16khz-32kbitrate-mono-mp3")
+    audio_data, duration, word_boundaries = await synthesize_speech_azure(
+        ssml, "audio-16khz-32kbitrate-mono-mp3"
+    )
     
     # Billing Hook
     if request.user_id:
@@ -221,7 +318,8 @@ async def process_multi_tts(request: MultiTTSRequest, background_tasks: Backgrou
     return {
         "audio_bytes": list(audio_data),
         "duration_seconds": duration,
-        "segments": segments_data
+        "segments": segments_data,
+        "word_boundaries": word_boundaries,
     }
 
 @app.post("/tts/stream")
@@ -231,19 +329,9 @@ async def stream_tts(request: TTSRequest, background_tasks: BackgroundTasks):
     Useful for long content to reduce initial latency.
     """
     try:
-        segments = parser.detect_stem_fragments(request.text)
-        # Fill in gaps logic (simplified for stream)
-        if not segments:
-            segments = [{"type": "narrative", "content": request.text, "original": request.text, "start": 0, "end": len(request.text)}]
-        else:
-            # (In a real system, we'd reuse the full segmenting logic)
-            pass
-
-        ssml = ssml_gen.generate_ssml(segments, request.voice_map)
-        
-        # We don't cache streams easily, so we just stream
-        # Billing would need to be handled via post-stream reporting or estimation
-        
+        segments = enrich_and_segment(request.text)
+        complexity = calculate_complexity(segments)
+        ssml = ssml_gen.generate_ssml(segments, request.voice_map, complexity=complexity)
         return await synthesize_speech_azure_stream(ssml, request.output_format)
 
     except Exception as e:
@@ -253,61 +341,71 @@ async def stream_tts(request: TTSRequest, background_tasks: BackgroundTasks):
 @app.post("/tts/process", response_model=TTSResponse)
 async def process_tts(request: TTSRequest, background_tasks: BackgroundTasks):
     try:
-        # 1. Segment text
-        segments = parser.detect_stem_fragments(request.text)
-        # If no fragments detected, treat whole text as narrative
-        if not segments:
-            segments = [{"type": "narrative", "content": request.text, "original": request.text, "start": 0, "end": len(request.text)}]
-        else:
-            # Fill in the gaps with narrative text
-            full_segments = []
-            last_end = 0
-            for seg in sorted(segments, key=lambda x: x["start"]):
-                if seg["start"] > last_end:
-                    full_segments.append({
-                        "type": "narrative",
-                        "content": request.text[last_end:seg["start"]],
-                        "original": request.text[last_end:seg["start"]],
-                        "start": last_end,
-                        "end": seg["start"]
-                    })
-                full_segments.append(seg)
-                last_end = seg["end"]
-            if last_end < len(request.text):
-                full_segments.append({
-                    "type": "narrative",
-                    "content": request.text[last_end:],
-                    "original": request.text[last_end:],
-                    "start": last_end,
-                    "end": len(request.text)
-                })
-            segments = full_segments
+        # 1. Automatic STEM Recognition + enrichment
+        segments = enrich_and_segment(request.text)
+        complexity = calculate_complexity(segments)
 
-        # 2. Generate SSML
-        ssml = ssml_gen.generate_ssml(segments, request.voice_map)
-        
-        # 3. Check Cache
+        # 2. Context-aware SSML
+        ssml = ssml_gen.generate_ssml(segments, request.voice_map, complexity=complexity)
+
+        # 3. Visual sync cues for FormulaPane
+        cues = parser.build_visual_sync_cues(segments)
+
+        # 4. Redis fragment cache (instant playback for known formulas)
+        primary_voice = (request.voice_map or {}).get("narrative", "en-US-AriaNeural")
+        fragment_hits = warm_fragment_cache(segments, voice=primary_voice, speed=1.0)
+
+        # 5. Full-passage cache
         cache_key = get_cache_key(ssml, "multi", 1.0)
         if cache and cache.exists(cache_key):
             logger.info("Cache hit for TTS")
             cached_data = cache.get(cache_key)
-            # For simplicity, we assume duration is also cached or we just return the bytes
-            # In production, we'd cache a JSON with metadata and bytes separately
+            meta = frag_cache.get_meta(ssml, "multi", 1.0) or {}
             return TTSResponse(
                 audio_bytes=list(cached_data),
                 segments=segments,
-                complexity=calculate_complexity(segments),
-                duration_seconds=0 # Would need to cache this
+                complexity=complexity,
+                duration_seconds=float(meta.get("duration_seconds") or 0),
+                cues=meta.get("cues") or cues,
+                ssml=ssml,
+                fragment_hits=fragment_hits,
             )
 
-        # 4. Synthesize
+        # 6. Synthesize via Azure
         audio_data, duration, word_boundaries = await synthesize_speech_azure(ssml, request.output_format)
 
-        # 5. Cache Result (async)
+        # Align cue timestamps with real word boundaries when available
+        if word_boundaries:
+            cues = _align_cues_with_boundaries(segments, cues, word_boundaries)
+
+        # 7. Cache passage + individual STEM fragments
         if cache:
             background_tasks.add_task(cache.setex, cache_key, 3600 * 24, audio_data)
+        background_tasks.add_task(
+            frag_cache.set_meta,
+            ssml,
+            {"duration_seconds": duration, "cues": cues, "complexity": complexity},
+            "multi",
+            1.0,
+        )
+        for seg in segments:
+            if seg.get("type") in ("math", "chemistry", "physics"):
+                key_text = seg.get("spoken") or seg.get("content") or ""
+                # Mark fragment as warm (full audio is passage-level; meta enables instant UI)
+                background_tasks.add_task(
+                    frag_cache.set_meta,
+                    key_text,
+                    {
+                        "spoken": key_text,
+                        "type": seg.get("type"),
+                        "latex": seg.get("content"),
+                        "complexity": seg.get("complexity"),
+                    },
+                    primary_voice,
+                    1.0,
+                )
 
-        # 6. Billing Hook (async)
+        # 8. Billing Hook
         if request.user_id:
             background_tasks.add_task(report_usage, request.user_id, request.book_id, duration)
 
@@ -315,8 +413,11 @@ async def process_tts(request: TTSRequest, background_tasks: BackgroundTasks):
             audio_bytes=list(audio_data),
             segments=segments,
             word_boundaries=word_boundaries,
-            complexity=calculate_complexity(segments),
-            duration_seconds=duration
+            complexity=complexity,
+            duration_seconds=duration,
+            cues=cues,
+            ssml=ssml,
+            fragment_hits=fragment_hits,
         )
 
     except Exception as e:
@@ -324,6 +425,34 @@ async def process_tts(request: TTSRequest, background_tasks: BackgroundTasks):
         if isinstance(e, HTTPException):
             raise e
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def _align_cues_with_boundaries(
+    segments: List[Dict[str, Any]],
+    cues: List[Dict[str, Any]],
+    word_boundaries: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Snap formula cues to Azure word-boundary offsets when spoken text matches."""
+    if not cues or not word_boundaries:
+        return cues
+    aligned = []
+    for cue in cues:
+        spoken = (cue.get("spoken") or "").strip().lower()
+        if not spoken:
+            aligned.append(cue)
+            continue
+        first_word = spoken.split()[0] if spoken.split() else ""
+        match = next(
+            (wb for wb in word_boundaries if (wb.get("text") or "").lower() == first_word),
+            None,
+        )
+        if match:
+            updated = dict(cue)
+            updated["atMs"] = int(match.get("audio_offset") or cue["atMs"])
+            aligned.append(updated)
+        else:
+            aligned.append(cue)
+    return aligned
 
 async def report_usage(user_id: str, book_id: str, duration: float):
     """

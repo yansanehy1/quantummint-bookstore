@@ -10,6 +10,7 @@ interface AuthContextType {
     login: (credentials: LoginRequest) => Promise<void>;
     register: (data: RegisterRequest) => Promise<void>;
     logout: () => Promise<void>;
+    updateUser: (updates: Partial<User>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -27,27 +28,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const login = async (credentials: LoginRequest) => {
+        console.log('AuthContext: login function called', credentials.email);
         setIsLoading(true);
         try {
+            console.log('AuthContext: Calling authService.login');
             const { user: userData } = await authService.login(credentials);
+            console.log('AuthContext: authService.login success', userData);
             setUser(userData);
         } catch (error) {
+            console.error('AuthContext: login failed', error);
             setIsLoading(false);
             throw error;
         } finally {
+            console.log('AuthContext: login finally block');
             setIsLoading(false);
         }
     };
 
     const register = async (data: RegisterRequest) => {
+        console.log('AuthContext: register function called', data.email);
         setIsLoading(true);
         try {
+            console.log('AuthContext: Calling authService.register');
             const { user: userData } = await authService.register(data);
+            console.log('AuthContext: authService.register success', userData);
             setUser(userData);
         } catch (error) {
+            console.error('AuthContext: register failed', error);
             setIsLoading(false);
             throw error;
         } finally {
+            console.log('AuthContext: register finally block');
             setIsLoading(false);
         }
     };
@@ -55,6 +66,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const logout = async () => {
         await authService.logout();
         setUser(null);
+    };
+
+    const updateUser = (updates: Partial<User>) => {
+        setUser(prev => {
+            const next = prev ? { ...prev, ...updates } : (updates as User);
+            localStorage.setItem('user', JSON.stringify(next));
+            return next;
+        });
     };
 
     return (
@@ -65,7 +84,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 isLoading,
                 login,
                 register,
-                logout
+                logout,
+                updateUser
             }}
         >
             {children}

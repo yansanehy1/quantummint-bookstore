@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'r
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { StoreProvider } from './contexts/StoreContext';
 import Sidebar from './components/layout/Sidebar';
+import { Toaster } from 'sonner';
 import type { User } from './types/types';
 
 // Loading Component
@@ -16,6 +17,7 @@ const PageLoader = () => (
 const Home = lazy(() => import('./pages/Home'));
 const Library = lazy(() => import('./pages/Library'));
 const Studio = lazy(() => import('./pages/Studio'));
+const MintBookStudio = lazy(() => import('./pages/MintBookStudio'));
 const Reader = lazy(() => import('./pages/Reader'));
 const Login = lazy(() => import('./pages/Login'));
 const MapsAgent = lazy(() => import('./pages/MapsAgent'));
@@ -46,6 +48,8 @@ const AboutUs = lazy(() => import('./pages/AboutUs'));
 const Contact = lazy(() => import('./pages/Contact'));
 const FAQ = lazy(() => import('./pages/FAQ'));
 const Support = lazy(() => import('./pages/Support'));
+const SupportChat = lazy(() => import('./pages/SupportChat'));
+const SupportDashboard = lazy(() => import('./pages/SupportDashboard'));
 const Settings = lazy(() => import('./pages/Settings'));
 const BookEditor = lazy(() => import('./pages/BookEditor'));
 const BatchSubscription = lazy(() => import('./pages/BatchSubscription'));
@@ -73,25 +77,33 @@ const ProtectedRoute = ({ children, roles }: { children: React.ReactNode, roles?
 };
 
 const AppContent: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthenticated } = useAuth();
+  const location = useLocation();
+
+  // Pages that should NOT show the sidebar (Landing, Auth)
+  const isAuthPage = ['/login', '/register'].includes(location.pathname);
+  const isLandingPage = location.pathname === '/';
+  const showSidebar = isAuthenticated && !isAuthPage && !isLandingPage;
 
   return (
     <div className="flex h-dvh bg-slate-50 font-sans text-slate-900">
-      <Sidebar />
+      {showSidebar && <Sidebar />}
 
-      {/* Mobile Header */}
-      <div className="md:hidden fixed top-0 left-0 right-0 h-16 bg-white border-b border-slate-200 z-40 flex items-center justify-between px-4">
-        <span className="font-bold text-lg text-slate-800">QuantumMint</span>
-        <div className="flex gap-4">
-          <a href="/library" aria-label="Library" className="text-slate-500"><BookOpen /></a>
-          <a href="/maps" aria-label="Maps" className="text-slate-500"><Map /></a>
-          <a href="/wallet" aria-label="Wallet" className="text-slate-500"><WalletIcon /></a>
-          <button onClick={logout} aria-label="Logout" className="text-slate-500"><LogOut /></button>
+      {/* Mobile Header - only show when sidebar is active */}
+      {showSidebar && (
+        <div className="md:hidden fixed top-0 left-0 right-0 h-16 bg-white border-b border-slate-200 z-40 flex items-center justify-between px-4">
+          <span className="font-bold text-lg text-slate-800">QuantumMint</span>
+          <div className="flex gap-4">
+            <a href="/library" aria-label="Library" className="text-slate-500"><BookOpen /></a>
+            <a href="/maps" aria-label="Maps" className="text-slate-500"><Map /></a>
+            <a href="/wallet" aria-label="Wallet" className="text-slate-500"><WalletIcon /></a>
+            <button onClick={logout} aria-label="Logout" className="text-slate-500"><LogOut /></button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main Content Area */}
-      <main className="flex-1 overflow-auto pt-16 md:pt-0 scroll-smooth">
+      <main className={`flex-1 overflow-auto scroll-smooth ${showSidebar ? 'pt-16 md:pt-0' : ''}`}>
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -115,6 +127,7 @@ const AppContent: React.FC = () => {
 
             {/* Seller Routes */}
             <Route path="/studio" element={<ProtectedRoute roles={['seller']}><Studio onPreview={() => { }} /></ProtectedRoute>} />
+            <Route path="/studio/mint" element={<ProtectedRoute roles={['seller']}><MintBookStudio /></ProtectedRoute>} />
             <Route path="/seller/dashboard" element={<ProtectedRoute roles={['seller']}><SellerPortal /></ProtectedRoute>} />
             <Route path="/seller/onboarding" element={<ProtectedRoute roles={['seller']}><SellerOnboarding /></ProtectedRoute>} />
             <Route path="/seller/registration" element={<ProtectedRoute roles={['seller']}><SellerRegistration /></ProtectedRoute>} />
@@ -137,6 +150,9 @@ const AppContent: React.FC = () => {
             <Route path="/contact" element={<Contact />} />
             <Route path="/faq" element={<FAQ />} />
             <Route path="/support" element={<Support />} />
+            <Route path="/suzpport" element={<Navigate to="/support" replace />} />
+            <Route path="/support/tickets/:ticketId" element={<ProtectedRoute><SupportChat /></ProtectedRoute>} />
+            <Route path="/support/dashboard" element={<ProtectedRoute roles={['support', 'admin']}><SupportDashboard /></ProtectedRoute>} />
 
             {/* Reader/Editor */}
             <Route path="/read/:bookId" element={<ProtectedRoute><Reader /></ProtectedRoute>} />
@@ -155,10 +171,10 @@ const App: React.FC = () => {
     <Router>
       <AuthProvider>
         <StoreProvider>
+          <Toaster position="top-right" expand={false} richColors />
           <AppContent />
         </StoreProvider>
       </AuthProvider>
-
     </Router>
   );
 };

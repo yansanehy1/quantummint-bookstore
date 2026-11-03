@@ -114,8 +114,8 @@ if [ ! -f certs/private.key ] || [ ! -f certs/certificate.crt ]; then
     
     openssl req -x509 -newkey rsa:2048 -keyout certs/private.key -out certs/certificate.crt \
         -days 365 -nodes \
-        -subj "/C=US/ST=CA/L=San Francisco/O=QuantumMint/CN=mail.quantummint.com" \
-        -addext "subjectAltName=DNS:mail.quantummint.com,DNS:webmail.quantummint.com,DNS:localhost,IP:127.0.0.1"
+        -subj "/C=US/ST=CA/L=San Francisco/O=QuantumMint/CN=mail.quantummint.net" \
+        -addext "subjectAltName=DNS:mail.quantummint.net,DNS:webmail.quantummint.net,DNS:localhost,IP:127.0.0.1"
     
     chmod 600 certs/private.key
     chmod 644 certs/certificate.crt
@@ -128,21 +128,21 @@ fi
 
 # Generate DKIM keys
 print_status "Generating DKIM keys..."
-mkdir -p keys/dkim/quantummint.com
+mkdir -p keys/dkim/quantummint.net
 
-if [ ! -f keys/dkim/quantummint.com/quantum.private ]; then
-    openssl genrsa -out keys/dkim/quantummint.com/quantum.private 2048
-    openssl rsa -in keys/dkim/quantummint.com/quantum.private -pubout -out keys/dkim/quantummint.com/quantum.public
+if [ ! -f keys/dkim/quantummint.net/quantum.private ]; then
+    openssl genrsa -out keys/dkim/quantummint.net/quantum.private 2048
+    openssl rsa -in keys/dkim/quantummint.net/quantum.private -pubout -out keys/dkim/quantummint.net/quantum.public
     
-    chmod 600 keys/dkim/quantummint.com/quantum.private
-    chmod 644 keys/dkim/quantummint.com/quantum.public
+    chmod 600 keys/dkim/quantummint.net/quantum.private
+    chmod 644 keys/dkim/quantummint.net/quantum.public
     
     print_status "DKIM keys generated ✓"
     
     # Display DKIM public key for DNS setup
     echo ""
-    print_status "DKIM Public Key for DNS (TXT record: quantum._domainkey.quantummint.com):"
-    echo "v=DKIM1; k=rsa; p=$(grep -v '^-' keys/dkim/quantummint.com/quantum.public | tr -d '\n')"
+    print_status "DKIM Public Key for DNS (TXT record: quantum._domainkey.quantummint.net):"
+    echo "v=DKIM1; k=rsa; p=$(grep -v '^-' keys/dkim/quantummint.net/quantum.public | tr -d '\n')"
     echo ""
 else
     print_status "DKIM keys already exist ✓"
@@ -197,17 +197,17 @@ print_status "DNS Setup Required:"
 echo "Add these DNS records to your domain:"
 echo ""
 echo "MX Record:"
-echo "  quantummint.com MX 10 mail.quantummint.com"
+echo "  quantummint.net MX 10 mail.quantummint.net"
 echo ""
 echo "A Records:"
-echo "  mail.quantummint.com A [YOUR_SERVER_IP]"
-echo "  webmail.quantummint.com A [YOUR_SERVER_IP]"
+echo "  mail.quantummint.net A [YOUR_SERVER_IP]"
+echo "  webmail.quantummint.net A [YOUR_SERVER_IP]"
 echo ""
 echo "SPF Record:"
-echo "  quantummint.com TXT \"v=spf1 ip4:[YOUR_SERVER_IP] ~all\""
+echo "  quantummint.net TXT \"v=spf1 ip4:[YOUR_SERVER_IP] ~all\""
 echo ""
 echo "DMARC Record:"
-echo "  _dmarc.quantummint.com TXT \"v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@quantummint.com\""
+echo "  _dmarc.quantummint.net TXT \"v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@quantummint.net\""
 echo ""
 
 # Display next steps

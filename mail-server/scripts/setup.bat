@@ -65,7 +65,7 @@ where openssl >nul 2>&1
 if not errorlevel 1 (
     if not exist "certs\private.key" (
         echo [INFO] Generating self-signed TLS certificates...
-        openssl req -x509 -newkey rsa:2048 -keyout certs\private.key -out certs\certificate.crt -days 365 -nodes -subj "/C=US/ST=CA/L=San Francisco/O=QuantumMint/CN=mail.quantummint.com"
+        openssl req -x509 -newkey rsa:2048 -keyout certs\private.key -out certs\certificate.crt -days 365 -nodes -subj "/C=US/ST=CA/L=San Francisco/O=QuantumMint/CN=mail.quantummint.net"
         echo [INFO] TLS certificates generated ✓
         echo [WARNING] Self-signed certificates are for development only. Use proper certificates in production.
     ) else (
@@ -80,12 +80,12 @@ REM Generate DKIM keys if OpenSSL is available
 where openssl >nul 2>&1
 if not errorlevel 1 (
     if not exist "keys\dkim" mkdir keys\dkim
-    if not exist "keys\dkim\quantummint.com" mkdir keys\dkim\quantummint.com
+    if not exist "keys\dkim\quantummint.net" mkdir keys\dkim\quantummint.net
     
-    if not exist "keys\dkim\quantummint.com\quantum.private" (
+    if not exist "keys\dkim\quantummint.net\quantum.private" (
         echo [INFO] Generating DKIM keys...
-        openssl genrsa -out keys\dkim\quantummint.com\quantum.private 2048
-        openssl rsa -in keys\dkim\quantummint.com\quantum.private -pubout -out keys\dkim\quantummint.com\quantum.public
+        openssl genrsa -out keys\dkim\quantummint.net\quantum.private 2048
+        openssl rsa -in keys\dkim\quantummint.net\quantum.private -pubout -out keys\dkim\quantummint.net\quantum.public
         echo [INFO] DKIM keys generated ✓
     ) else (
         echo [INFO] DKIM keys already exist ✓
@@ -124,17 +124,17 @@ echo [INFO] DNS Setup Required:
 echo Add these DNS records to your domain:
 echo.
 echo MX Record:
-echo   quantummint.com MX 10 mail.quantummint.com
+echo   quantummint.net MX 10 mail.quantummint.net
 echo.
 echo A Records:
-echo   mail.quantummint.com A [YOUR_SERVER_IP]
-echo   webmail.quantummint.com A [YOUR_SERVER_IP]
+echo   mail.quantummint.net A [YOUR_SERVER_IP]
+echo   webmail.quantummint.net A [YOUR_SERVER_IP]
 echo.
 echo SPF Record:
-echo   quantummint.com TXT "v=spf1 ip4:[YOUR_SERVER_IP] ~all"
+echo   quantummint.net TXT "v=spf1 ip4:[YOUR_SERVER_IP] ~all"
 echo.
 echo DMARC Record:
-echo   _dmarc.quantummint.com TXT "v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@quantummint.com"
+echo   _dmarc.quantummint.net TXT "v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@quantummint.net"
 echo.
 
 REM Display next steps

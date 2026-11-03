@@ -74,7 +74,7 @@ Key configuration options in `.env`:
 
 ```env
 # Domain Configuration
-MAIL_DOMAIN=quantummint.com
+MAIL_DOMAIN=quantummint.net
 MAIL_SERVER_IP=127.0.0.1
 
 # Database
@@ -103,20 +103,20 @@ Configure these DNS records for your domain:
 
 ```dns
 # MX Record
-quantummint.com.        MX    10 mail.quantummint.com.
+quantummint.net.        MX    10 mail.quantummint.net.
 
 # A Records
-mail.quantummint.com.   A     YOUR_SERVER_IP
-webmail.quantummint.com. A    YOUR_SERVER_IP
+mail.quantummint.net.   A     YOUR_SERVER_IP
+webmail.quantummint.net. A    YOUR_SERVER_IP
 
 # SPF Record
-quantummint.com.        TXT   "v=spf1 ip4:YOUR_SERVER_IP ~all"
+quantummint.net.        TXT   "v=spf1 ip4:YOUR_SERVER_IP ~all"
 
 # DKIM Record (generated during setup)
-quantum._domainkey.quantummint.com. TXT "v=DKIM1; k=rsa; p=..."
+quantum._domainkey.quantummint.net. TXT "v=DKIM1; k=rsa; p=..."
 
 # DMARC Record
-_dmarc.quantummint.com. TXT   "v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@quantummint.com"
+_dmarc.quantummint.net. TXT   "v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@quantummint.net"
 ```
 
 ## Usage
@@ -151,17 +151,17 @@ const response = await fetch('http://localhost:8081/api/email/send', {
 Configure email clients with these settings:
 
 **SMTP (Outgoing):**
-- Server: mail.quantummint.com
+  - Server: mail.quantummint.net
 - Port: 587 (STARTTLS) or 465 (SSL/TLS)
 - Authentication: Required
 
 **IMAP (Incoming):**
-- Server: mail.quantummint.com
+  - Server: mail.quantummint.net
 - Port: 143 (STARTTLS) or 993 (SSL/TLS)
 - Authentication: Required
 
 **POP3 (Incoming):**
-- Server: mail.quantummint.com
+  - Server: mail.quantummint.net
 - Port: 110 (STARTTLS) or 995 (SSL/TLS)
 - Authentication: Required
 
@@ -304,8 +304,8 @@ openssl req -x509 -newkey rsa:2048 -keyout certs/private.key -out certs/certific
 **DNS Resolution Issues:**
 ```bash
 # Test DNS records
-dig MX quantummint.com
-dig TXT quantummint.com
+dig MX quantummint.net
+dig TXT quantummint.net
 ```
 
 ### Log Analysis
@@ -373,7 +373,7 @@ This project is part of the QuantumMint platform and is proprietary software.
 For support and questions:
 - Documentation: [Internal Wiki]
 - Issues: [Internal Issue Tracker]
-- Email: support@quantummint.com
+- Email: support@quantummint.net
 
 ---
 

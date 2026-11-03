@@ -2,18 +2,17 @@ import React, { useState, useEffect } from "react";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import { Input } from "../components/ui/Input";
-import { Search, ShoppingCart, Headphones, BookOpen, Library as LibraryIcon, Ruler } from "lucide-react";
+import { Search, ShoppingCart, Headphones, BookOpen, Library as LibraryIcon, Ruler, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { Header } from "../components/layout/Header";
-import { Footer } from "../components/layout/Footer";
 import { useStore } from "../contexts/StoreContext";
 import { useAuth } from "../contexts/AuthContext";
 import { Book } from "../types";
+import api from "../utils/api";
 
 export const Library: React.FC = () => {
   const navigate = useNavigate();
-  const { books, addToCart } = useStore();
-  const { user } = useAuth();
+  const { books, addToCart, booksLoading } = useStore();
+  const { user, isAuthenticated } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedExam, setSelectedExam] = useState("all");
@@ -118,7 +117,6 @@ export const Library: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
-      <Header />
       <div className="flex-grow p-4 md:p-8">
         <main className="container max-w-7xl mx-auto py-6 md:py-12">
           {/* Search Section */}
@@ -320,7 +318,6 @@ export const Library: React.FC = () => {
           </section>
         </main>
       </div>
-      <Footer />
     </div>
   );
 }

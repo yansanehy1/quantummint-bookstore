@@ -33,13 +33,13 @@ export const VideoBooks = () => {
     const fetchVideoBooks = async () => {
         setLoading(true);
         try {
-            // Using existing listBooks API with filters
-            const response = await api.books.list({
-                hasVideo: true,
-                genre: selectedCategory,
+            // Using existing getAll API with filters
+            const response = await api.books.getAll({
+                genre: selectedCategory === 'all' ? undefined : selectedCategory,
                 search: searchQuery
             });
-            setBooks(response);
+            // Filter locally for books with video if API doesn't support it directly
+            setBooks(response.filter(b => b.hasVideo || b.videoUrl) as unknown as VideoBook[]);
         } catch (error) {
             console.error('Fetch Video Books Error:', error);
             toast.error('Failed to load video books');

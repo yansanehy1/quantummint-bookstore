@@ -1,37 +1,63 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import Button from '../components/ui/Button';
 import { User, BookOpen } from 'lucide-react';
+import { toast } from 'sonner';
 
 const Login: React.FC = () => {
-  const { login, isLoading } = useAuth();
+  const { login, isLoading, isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
+  console.log('Login Page Rendered. isLoading:', isLoading, 'isAuthenticated:', isAuthenticated);
+
+  // Redirect if already authenticated
   useEffect(() => {
-    document.title = 'Login - Quantummint Bookstore';
+    if (isAuthenticated) {
+      console.log('User is authenticated, redirecting...');
+      const from = (location.state as any)?.from?.pathname || '/';
+      navigate(from, { replace: true });
+    }
+  }, [isAuthenticated, navigate, location]);
+
+  useEffect(() => {
+    document.title = 'Login - QuantumMint Bookstore';
   }, []);
   const [role, setRole] = useState<'learner' | 'seller'>('learner');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    console.log('handleSubmit triggered');
     setError('');
     
     if (!email.trim()) {
+      console.log('Validation failed: No email');
       setError('Please enter an email address');
+      toast.error('Please enter an email address');
       return;
     }
     
     if (!password.trim()) {
+      console.log('Validation failed: No password');
       setError('Please enter a password');
+      toast.error('Please enter a password');
       return;
     }
 
     try {
+      console.log('Calling login service for:', email);
       await login({ email, password });
+      console.log('Login service call finished successfully');
+      toast.success('Successfully signed in!');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed. Please try again.');
+      console.error('Login service call failed:', err);
+      const msg = err instanceof Error ? err.message : 'Login failed. Please try again.';
+      setError(msg);
+      toast.error(msg);
     }
   };
 

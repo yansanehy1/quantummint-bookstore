@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { User, Mail, Phone, MapPin, Calendar, Edit2, Save, Camera, Shield } from 'lucide-react';
-import { getCurrentUser } from '@/services/store';
+import { User as UserIcon, Mail, Phone, MapPin, Calendar, Edit2, Save, Camera, Shield } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 
 export const Profile: React.FC = () => {
-    const user = getCurrentUser();
+    const { user } = useAuth();
     const [isEditing, setIsEditing] = useState(false);
     const [formData, setFormData] = useState({
         name: user?.name || '',
@@ -116,7 +116,7 @@ export const Profile: React.FC = () => {
                                             />
                                         ) : (
                                             <div className="flex items-center gap-2 text-slate-900">
-                                                <User size={18} className="text-slate-400" />
+                                                <UserIcon size={18} className="text-slate-400" />
                                                 <span>{formData.name}</span>
                                             </div>
                                         )}

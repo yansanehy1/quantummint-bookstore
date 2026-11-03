@@ -1,73 +1,52 @@
-import React, { useState } from 'react';
-import { Search, Filter, TrendingUp, Star, BookOpen, Play } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Search, Filter, TrendingUp, Star, BookOpen, Play, Loader2 } from 'lucide-react';
+import { booksAPI } from '../utils/api';
+import { Book } from '../types/types';
 
 export const Discover: React.FC = () => {
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('all');
+    const [books, setBooks] = useState<Book[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
 
-    // Mock data for discovery
-    const featuredBooks = [
-        {
-            id: '1',
-            title: 'Advanced Physics: Quantum Mechanics',
-            author: 'Dr. Sarah Chen',
-            cover: 'https://picsum.photos/seed/physics/300/450',
-            rating: 4.8,
-            price: 24.99,
-            category: 'Science',
-            type: 'ebook',
-            trending: true
-        },
-        {
-            id: '2',
-            title: 'Machine Learning Fundamentals',
-            author: 'Prof. James Wilson',
-            cover: 'https://picsum.photos/seed/ml/300/450',
-            rating: 4.9,
-            price: 29.99,
-            category: 'Technology',
-            type: 'video',
-            trending: true
-        },
-        {
-            id: '3',
-            title: 'African History: Sierra Leone',
-            author: 'Dr. Aminata Kamara',
-            cover: 'https://picsum.photos/seed/history/300/450',
-            rating: 4.7,
-            price: 19.99,
-            category: 'History',
-            type: 'audiobook',
-            newRelease: true
-        },
-        {
-            id: '4',
-            title: 'Mathematics for SSS Students',
-            author: 'Mr. Mohamed Sesay',
-            cover: 'https://picsum.photos/seed/math/300/450',
-            rating: 4.6,
-            price: 15.99,
-            category: 'Mathematics',
-            type: 'ebook',
-            newRelease: true
+    useEffect(() => {
+        fetchBooks();
+    }, []);
+
+    const fetchBooks = async () => {
+        setIsLoading(true);
+        try {
+            const data = await booksAPI.getAll();
+            setBooks(data);
+        } catch (error) {
+            console.error('Failed to fetch books:', error);
+        } finally {
+            setIsLoading(false);
         }
-    ];
+    };
 
     const categories = [
-        { id: 'all', name: 'All Categories', count: 234 },
-        { id: 'science', name: 'Science', count: 45 },
-        { id: 'mathematics', name: 'Mathematics', count: 67 },
-        { id: 'technology', name: 'Technology', count: 38 },
-        { id: 'history', name: 'History', count: 29 },
-        { id: 'literature', name: 'Literature', count: 55 }
+        { id: 'all', name: 'All Categories', count: books.length },
+        { id: 'Science', name: 'Science', count: books.filter(b => b.category === 'Science').length },
+        { id: 'Mathematics', name: 'Mathematics', count: books.filter(b => b.category === 'Mathematics').length },
+        { id: 'Technology', name: 'Technology', count: books.filter(b => b.category === 'Technology').length },
+        { id: 'History', name: 'History', count: books.filter(b => b.category === 'History').length },
     ];
 
-    const trendingTopics = [
-        { name: 'Quantum Physics', books: 12 },
-        { name: 'Data Science', books: 18 },
-        { name: 'African Literature', books: 24 },
-        { name: 'Chemistry', books: 15 }
-    ];
+    const filteredBooks = books.filter(book => {
+        const matchesSearch = book.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            book.author.toLowerCase().includes(searchQuery.toLowerCase());
+        const matchesCategory = selectedCategory === 'all' || book.category === selectedCategory;
+        return matchesSearch && matchesCategory;
+    });
+
+    if (isLoading) {
+        return (
+            <div className="flex items-center justify-center h-screen bg-slate-50">
+                <Loader2 className="w-12 h-12 animate-spin text-quantum-600" />
+            </div>
+        );
+    }
 
     return (
         <div className="min-h-screen bg-slate-50 p-6">
@@ -140,27 +119,14 @@ export const Discover: React.FC = () => {
 
                     {/* Main Content */}
                     <div className="col-span-12 lg:col-span-9">
-                        {/* Trending Section */}
-                        <div className="mb-8">
-                            <div className="flex items-center gap-2 mb-4">
-                                <TrendingUp className="text-emerald-600" size={24} />
-                                <h2 className="text-2xl font-bold text-slate-900">Trending Now</h2>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                                {featuredBooks.filter(b => b.trending).map(book => (
-                                    <BookCard key={book.id} book={book} />
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* New Releases */}
+                        {/* Featured Books Section */}
                         <div className="mb-8">
                             <div className="flex items-center gap-2 mb-4">
                                 <Star className="text-amber-500" size={24} />
-                                <h2 className="text-2xl font-bold text-slate-900">New Releases</h2>
+                                <h2 className="text-2xl font-bold text-slate-900">Featured Content</h2>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                                {featuredBooks.filter(b => b.newRelease).map(book => (
+                                {filteredBooks.slice(0, 4).map(book => (
                                     <BookCard key={book.id} book={book} />
                                 ))}
                             </div>
@@ -168,9 +134,12 @@ export const Discover: React.FC = () => {
 
                         {/* All Books */}
                         <div>
-                            <h2 className="text-2xl font-bold text-slate-900 mb-4">All Books</h2>
+                            <div className="flex items-center gap-2 mb-4">
+                                <BookOpen className="text-emerald-600" size={24} />
+                                <h2 className="text-2xl font-bold text-slate-900">All Resources</h2>
+                            </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                                {featuredBooks.map(book => (
+                                {filteredBooks.map(book => (
                                     <BookCard key={book.id} book={book} />
                                 ))}
                             </div>
@@ -182,47 +151,29 @@ export const Discover: React.FC = () => {
     );
 };
 
-const BookCard: React.FC<{ book: any }> = ({ book }) => {
-    const getTypeIcon = (type: string) => {
-        switch (type) {
-            case 'video': return <Play size={16} className="text-blue-500" />;
-            case 'audiobook': return <BookOpen size={16} className="text-purple-500" />;
-            default: return <BookOpen size={16} className="text-emerald-500" />;
-        }
-    };
-
+const BookCard: React.FC<{ book: Book }> = ({ book }) => {
     return (
         <div className="bg-white rounded-xl shadow-sm overflow-hidden hover:shadow-md transition-shadow cursor-pointer group">
             <div className="relative aspect-[3/4] overflow-hidden bg-slate-100">
                 <img
-                    src={book.cover}
+                    src={book.coverUrl || 'https://picsum.photos/seed/book/300/450'}
                     alt={book.title}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
-                {book.trending && (
-                    <div className="absolute top-2 right-2 bg-emerald-600 text-white text-xs font-bold px-2 py-1 rounded-full">
-                        TRENDING
-                    </div>
-                )}
-                {book.newRelease && (
-                    <div className="absolute top-2 right-2 bg-amber-500 text-white text-xs font-bold px-2 py-1 rounded-full">
-                        NEW
-                    </div>
-                )}
             </div>
             <div className="p-4">
                 <div className="flex items-center gap-1 mb-2">
-                    {getTypeIcon(book.type)}
-                    <span className="text-xs text-slate-500 capitalize">{book.type}</span>
+                    <BookOpen size={16} className="text-emerald-50" />
+                    <span className="text-xs text-slate-500 capitalize">{book.category}</span>
                 </div>
                 <h3 className="font-semibold text-slate-900 mb-1 line-clamp-2">{book.title}</h3>
                 <p className="text-sm text-slate-600 mb-2">{book.author}</p>
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1">
                         <Star size={14} className="text-amber-500 fill-amber-500" />
-                        <span className="text-sm font-medium text-slate-700">{book.rating}</span>
+                        <span className="text-sm font-medium text-slate-700">{book.rating || '5.0'}</span>
                     </div>
-                    <span className="text-lg font-bold text-emerald-600">${book.price}</span>
+                    <span className="text-lg font-bold text-emerald-600">Le {book.priceSLL?.toLocaleString() || book.price?.toLocaleString()}</span>
                 </div>
             </div>
         </div>

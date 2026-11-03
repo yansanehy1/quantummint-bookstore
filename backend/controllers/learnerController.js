@@ -1,13 +1,67 @@
-const { Note, ReadingSession, Quiz, User, Book, Subscription } = require('../models');
+const { Note, ReadingSession, Quiz, User, Book, Subscription, Award, UserAward } = require('../models');
 const { uuidv4 } = require('../utils/id');
 const educationalContentService = require('../services/educationalContentService');
 const subscriptionAccessService = require('../services/subscriptionAccessService');
 const { Sequelize } = require('sequelize');
 const { main: logger } = require('../utils/logger');
 
+// ============================================================
+// Learner Controller – Notes, SRS, Sessions, Gamification
+// ============================================================
+
 /**
- * Notes
+ * Get all awards and user's unlock status
  */
+exports.getAwards = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const awards = await Award.findAll({
+            where: { roleTarget: 'learner' },
+            include: [{
+                model: User,
+                where: { id: userId },
+                required: false,
+                attributes: ['id'],
+                through: { attributes: ['unlockedAt'] }
+            }]
+        });
+
+        res.json(awards.map(a => ({
+            ...a.toJSON(),
+            isUnlocked: a.Users.length > 0,
+            unlockedAt: a.Users[0]?.UserAward?.unlockedAt || null
+        })));
+    } catch (error) {
+        logger.error('[LearnerController] Get Awards Error:', error);
+        res.status(500).json({ error: 'Failed to fetch awards' });
+    }
+};
+
+/**
+ * Get user stats for profile/gamification
+ */
+exports.getStats = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        
+        const totalReadingTime = await ReadingSession.sum('durationSeconds', { where: { userId } }) || 0;
+        const booksCompleted = await ReadingSession.count({ 
+            where: { userId, status: 'completed' },
+            distinct: true,
+            col: 'bookId'
+        });
+
+        res.json({
+            total_hours: (totalReadingTime / 3600).toFixed(1),
+            books_completed: booksCompleted,
+            total_reading_seconds: totalReadingTime
+        });
+    } catch (error) {
+        logger.error('[LearnerController] Get Stats Error:', error);
+        res.status(500).json({ error: 'Failed to fetch stats' });
+    }
+};
+
 exports.getNotes = async (req, res) => {
     try {
         const { bookId } = req.query;

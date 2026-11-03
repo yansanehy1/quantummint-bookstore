@@ -2,8 +2,7 @@ const { Book, User, Purchase, Transaction } = require('../models');
 const { uuidv4 } = require('../utils/id');
 
 exports.purchaseBook = async (req, userId, bookId, amount, currency) => {
-    // Check if system is in Pay-As-You-Go mode
-    const isPayGO = true; // Transitioning to PayGO model
+    const isPayGO = process.env.ENABLE_PAYGO !== 'false';
     
     if (isPayGO) {
         throw new Error('Direct book purchases are disabled. Please use Pay-As-You-Go access.');

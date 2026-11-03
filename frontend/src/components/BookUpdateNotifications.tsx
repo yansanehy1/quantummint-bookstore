@@ -12,15 +12,12 @@ export interface BookUpdateNotification {
     read: boolean;
 }
 
-// Notifications - initial state empty for production
 const initialNotifications: BookUpdateNotification[] = [];
 
 export default function BookUpdateNotifications() {
     const [notifications, setNotifications] = useState<BookUpdateNotification[]>(initialNotifications);
     const [showNotifications, setShowNotifications] = useState(false);
 
-import type { BookUpdateNotification } from '../types/types';
-...
     useEffect(() => {
         const handleNewNotifications = (event: Event) => {
             const customEvent = event as CustomEvent;

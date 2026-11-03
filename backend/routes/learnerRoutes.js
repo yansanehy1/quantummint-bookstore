@@ -22,6 +22,10 @@ router.get('/analytics', learnerController.getAnalytics);
 // Leaderboards
 router.get('/leaderboard', learnerController.getLeaderboard);
 
+// Gamification & Stats
+router.get('/awards', learnerController.getAwards);
+router.get('/stats', learnerController.getStats);
+
 // Recommendations
 router.get('/recommendations', learnerController.getRecommendations);
 

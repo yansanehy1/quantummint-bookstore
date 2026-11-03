@@ -1,22 +1,31 @@
-const exchangeRateService = require('../services/exchangeRateService');
-const fetch = require('node-fetch');
+jest.mock('node-fetch', () => {
+  const mockFn = jest.fn();
+  const original = jest.requireActual('node-fetch');
+  return Object.assign(mockFn, original, { default: mockFn });
+});
 
-jest.mock('node-fetch');
+const fetch = require('node-fetch');
+const exchangeRateService = require('../services/exchangeRateService');
 
 describe('exchangeRateService', () => {
   beforeEach(() => {
+    fetch.mockClear();
     exchangeRateService._resetCacheForTests();
-    jest.clearAllMocks();
+    jest.useRealTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  afterAll(() => {
+    jest.useRealTimers();
   });
 
   it('fetches and caches the exchange rate', async () => {
-    fetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ result: 100 })
-    });
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ result: 100 }) });
     const rate1 = await exchangeRateService.getRate();
     expect(rate1).toBe(100);
-    // Should use cache on second call
     const rate2 = await exchangeRateService.getRate();
     expect(rate2).toBe(100);
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -25,15 +34,20 @@ describe('exchangeRateService', () => {
   it('falls back to env fallback if fetch fails', async () => {
     fetch.mockRejectedValueOnce(new Error('fail'));
     const rate = await exchangeRateService.getRate();
-    expect(rate).toBeGreaterThan(0); // fallback value
+    expect(rate).toBeGreaterThan(0);
   });
 
   it('respects cache TTL', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    const t0 = Date.now();
+    jest.setSystemTime(t0);
+
     fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ result: 200 }) });
     const rate1 = await exchangeRateService.getRate();
     expect(rate1).toBe(200);
-    // Simulate cache expiry
-    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 60 * 60 * 1000);
+
+    jest.advanceTimersByTime(2 * 60 * 60 * 1000 + 1000);
+
     fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ result: 300 }) });
     const rate2 = await exchangeRateService.getRate();
     expect(rate2).toBe(300);

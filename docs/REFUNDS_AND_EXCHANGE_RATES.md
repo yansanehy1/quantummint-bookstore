@@ -12,19 +12,82 @@ Learners can request refunds for completed book purchases. Admins review request
 |----------|---------|-------------|
 | `FALLBACK_SLL_TO_USD` | `59` | SLL per 1 USD when the API is unavailable |
 | `EXCHANGE_RATE_CACHE_TTL_MS` | `3600000` | In-memory cache TTL (1 hour) |
-| `EXCHANGE_RATE_API_URL` | exchangerate.host | JSON with `result` or `rate` field |
+| `EXCHANGE_RATE_PROVIDER` | `exchangerate` | Provider selection: `exchangerate` (default) or `xe` (XE.com) |
+| `XE_API_KEY` | (optional) | XE.com API key (required if using XE.com provider) |
+| `EXCHANGE_RATE_API_URL` | exchangerate.host | Custom API endpoint (overrides provider selection) |
 
 **Service:** `backend/services/exchangeRateService.js`
 
-**Public endpoint:**
+### Public Endpoints (No Authentication Required)
 
-```http
-GET /api/subscriptions/plans
+#### `GET /api/payments/exchange-rate`
+Get the current USD to SLL exchange rate with caching.
+
+**Response:**
+```json
+{
+  "rate": 12500,
+  "currency": "SLL",
+  "base": "USD",
+  "timestamp": "2026-05-25T10:30:00Z"
+}
 ```
 
-Response includes `exchangeRate` and per-plan `priceSLLinUSD`.
+#### `GET /api/payments/exchange-rates`
+Get exchange rates for multiple currency pairs.
 
-**Wallet balance** (`GET /api/wallet/balance`) also returns `exchangeRate` for display conversions.
+**Query Parameters:**
+- `currencies` (optional): Comma-separated list of currency codes (default: USD,EUR,GBP,NGN,KES)
+
+**Example Request:**
+```http
+GET /api/payments/exchange-rates?currencies=USD,EUR,GBP
+```
+
+**Response:**
+```json
+{
+  "rates": {
+    "USD": 12500,
+    "EUR": 13500,
+    "GBP": 15200
+  },
+  "baseCurrency": "SLL",
+  "timestamp": "2026-05-25T10:30:00Z",
+  "cached": true
+}
+```
+
+#### `POST /api/payments/exchange-proxy`
+Proxy endpoint for XE.com API calls (backend proxy avoids frontend CORS issues).
+
+**Request Body:**
+```json
+{
+  "path": "convert_from",
+  "query": {
+    "from": "USD",
+    "to": "SLL",
+    "amount": 100
+  }
+}
+```
+
+**Response:**
+```json
+{
+  "from": "USD",
+  "to": "SLL",
+  "amount": 100,
+  "rates": [
+    {
+      "mid": 12500
+    }
+  ]
+}
+```
+
+---
 
 ---
 

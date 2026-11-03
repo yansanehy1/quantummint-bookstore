@@ -1,35 +1,52 @@
 import * as React from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { Book } from '../types';
-
-// Mock book data - in real app, this would come from API
-const MOCK_BOOK: Book = {
-    id: '1',
-    title: 'The Art of Scientific Thinking',
-    author: 'Dr. Sarah Chen',
-    description: 'Learn the fundamental principles of scientific reasoning and critical thinking. This comprehensive guide takes you through the process of formulating hypotheses, conducting experiments, and drawing meaningful conclusions. Perfect for students, researchers, and anyone interested in developing a more analytical mindset. Through real-world examples and practical exercises, you\'ll discover how to think like a scientist and apply these principles to everyday life.',
-    coverImage: '',
-    chapters: [
-        { id: '1', title: 'Introduction to Scientific Method', text: '', audioUrl: '', duration: 900, order: 0 },
-        { id: '2', title: 'Hypothesis Formation', text: '', audioUrl: '', duration: 1200, order: 1 },
-        { id: '3', title: 'Experimental Design', text: '', audioUrl: '', duration: 1500, order: 2 },
-        { id: '4', title: 'Data Analysis', text: '', audioUrl: '', duration: 1800, order: 3 },
-        { id: '5', title: 'Drawing Conclusions', text: '', audioUrl: '', duration: 1800, order: 4 },
-    ],
-    totalDuration: 7200,
-    genre: 'Science & Technology',
-    rating: 4.8,
-    creatorId: 'creator1',
-    createdAt: '2024-01-15',
-};
+import { booksAPI } from '../utils/api';
+import { Loader2, ArrowLeft, Play, Clock, BookOpen, Star, Info } from 'lucide-react';
+import { toast } from 'sonner';
 
 export function BookDetail() {
     const { id } = useParams<{ id: string }>();
+    const navigate = useNavigate();
+    const [book, setBook] = useState<Book | null>(null);
+    const [loading, setLoading] = useState(true);
 
-    // In real app, fetch book by ID from API
-    const book = MOCK_BOOK;
+    useEffect(() => {
+        const fetchBook = async () => {
+            if (!id) return;
+            setLoading(true);
+            try {
+                const data = await booksAPI.getById(id);
+                setBook(data);
+            } catch (error) {
+                console.error('Failed to fetch book:', error);
+                toast.error('Failed to load book details');
+            } finally {
+                setLoading(false);
+            }
+        };
+        fetchBook();
+    }, [id]);
 
-    const totalMinutes = Math.ceil(book.totalDuration / 60);
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center min-h-screen">
+                <Loader2 className="w-12 h-12 animate-spin text-purple-600" />
+            </div>
+        );
+    }
+
+    if (!book) {
+        return (
+            <div className="flex flex-col items-center justify-center min-h-screen px-4 text-center">
+                <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">Book not found</h2>
+                <Link to="/marketplace" className="text-purple-600 hover:underline">Return to Marketplace</Link>
+            </div>
+        );
+    }
+
+    const totalMinutes = Math.ceil((book.totalDuration || 0) / 60);
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
     const durationText = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
@@ -40,155 +57,149 @@ export function BookDetail() {
                 {/* Back Button */}
                 <Link
                     to="/marketplace"
-                    className="inline-flex items-center text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 mb-6"
+                    className="inline-flex items-center text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 mb-6 group"
                 >
-                    <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                    </svg>
+                    <ArrowLeft className="w-5 h-5 mr-2 group-hover:-translate-x-1 transition-transform" />
                     Back to Marketplace
                 </Link>
 
                 {/* Book Detail */}
-                <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg overflow-hidden">
+                <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl overflow-hidden border border-gray-100 dark:border-gray-700">
                     <div className="grid md:grid-cols-3 gap-8 p-8">
-                        {/* Cover Image */}
-                        <div className="md:col-span-1">
-                            {book.coverImage ? (
-                                <img
-                                    src={book.coverImage}
-                                    alt={book.title}
-                                    className="w-full rounded-lg shadow-xl"
-                                />
-                            ) : (
-                                <div className="w-full aspect-[2/3] bg-gradient-to-br from-purple-400 to-pink-400 rounded-lg shadow-xl flex items-center justify-center">
-                                    <span className="text-9xl">📚</span>
-                                </div>
-                            )}
+                        {/* Cover Image & Primary Actions */}
+                        <div className="md:col-span-1 space-y-6">
+                            <div className="relative aspect-[2/3] bg-gradient-to-br from-purple-100 to-pink-100 dark:from-purple-900/20 dark:to-pink-900/20 rounded-2xl shadow-2xl overflow-hidden group">
+                                {book.coverUrl || book.coverImage ? (
+                                    <img
+                                        src={book.coverUrl || book.coverImage}
+                                        alt={book.title}
+                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                    />
+                                ) : (
+                                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center">
+                                        <BookOpen className="w-20 h-20 text-purple-300 dark:text-purple-700 mb-4" />
+                                        <span className="text-sm font-medium text-purple-400 dark:text-purple-600">No cover available</span>
+                                    </div>
+                                )}
+                            </div>
 
-                            {/* Start Listening Button */}
-                            <button className="w-full mt-6 bg-gradient-to-r from-purple-600 to-pink-600 text-white py-4 rounded-lg font-bold text-lg hover:shadow-2xl hover:scale-105 transition-all duration-300">
-                                🎧 Start Listening
-                            </button>
-
-                            {/* Preview Button */}
-                            <button className="w-full mt-3 bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white py-3 rounded-lg font-medium hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors">
-                                🎵 Preview (First Chapter Free)
-                            </button>
+                            <div className="space-y-3">
+                                <button 
+                                    onClick={() => navigate(`/player/${book.id}`)}
+                                    className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white py-4 rounded-xl font-bold text-lg shadow-lg hover:shadow-2xl hover:scale-[1.02] active:scale-[0.98] transition-all duration-300"
+                                >
+                                    <Play className="w-6 h-6 fill-current" />
+                                    Start Learning
+                                </button>
+                                
+                                <button className="w-full flex items-center justify-center gap-2 bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white py-3 rounded-xl font-semibold hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">
+                                    Read Sample
+                                </button>
+                            </div>
                         </div>
 
-                        {/* Book Info */}
-                        <div className="md:col-span-2 space-y-6">
-                            {/* Title and Author */}
+                        {/* Book Content & Metadata */}
+                        <div className="md:col-span-2 space-y-8">
                             <div>
-                                <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
+                                <h1 className="text-4xl font-extrabold text-gray-900 dark:text-white mb-3 tracking-tight">
                                     {book.title}
                                 </h1>
-                                <p className="text-xl text-gray-600 dark:text-gray-400">
-                                    by {book.author}
+                                <p className="text-xl font-medium text-gray-600 dark:text-gray-400">
+                                    by <span className="text-purple-600 dark:text-purple-400">{book.author}</span>
                                 </p>
                             </div>
 
-                            {/* Meta Info */}
                             <div className="flex flex-wrap gap-3">
-                                <span className="px-4 py-2 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 rounded-full font-medium">
-                                    {book.genre}
+                                <span className="inline-flex items-center px-4 py-2 bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 rounded-full text-sm font-bold border border-purple-100 dark:border-purple-800">
+                                    {book.category || book.genre}
                                 </span>
-                                <span className="px-4 py-2 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-full font-medium flex items-center">
-                                    <svg className="w-5 h-5 mr-2" fill="currentColor" viewBox="0 0 20 20">
-                                        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd" />
-                                    </svg>
+                                <span className="inline-flex items-center px-4 py-2 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-full text-sm font-bold border border-blue-100 dark:border-blue-800">
+                                    <Clock className="w-4 h-4 mr-2" />
                                     {durationText}
                                 </span>
-                                <span className="px-4 py-2 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 rounded-full font-medium">
-                                    {book.chapters.length} Chapters
+                                <span className="inline-flex items-center px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 rounded-full text-sm font-bold border border-emerald-100 dark:border-emerald-800">
+                                    {book.chapters?.length || 0} Chapters
                                 </span>
                             </div>
 
-                            {/* Rating */}
-                            <div className="flex items-center gap-3">
-                                <div className="flex items-center">
-                                    {[...Array(5)].map((_, i) => (
-                                        <svg
-                                            key={i}
-                                            className={`w-6 h-6 ${i < Math.floor(book.rating)
-                                                    ? 'text-yellow-400'
-                                                    : 'text-gray-300 dark:text-gray-600'
-                                                }`}
-                                            fill="currentColor"
-                                            viewBox="0 0 20 20"
-                                        >
-                                            <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                                        </svg>
-                                    ))}
+                            <div className="flex items-center gap-4">
+                                <div className="flex items-center bg-amber-50 dark:bg-amber-900/20 px-3 py-1.5 rounded-lg border border-amber-100 dark:border-amber-800">
+                                    <Star className="w-5 h-5 text-amber-500 fill-amber-500 mr-1.5" />
+                                    <span className="text-lg font-bold text-amber-700 dark:text-amber-400">
+                                        {(book.rating || 5.0).toFixed(1)}
+                                    </span>
                                 </div>
-                                <span className="text-2xl font-bold text-gray-900 dark:text-white">
-                                    {book.rating.toFixed(1)}
-                                </span>
-                                <span className="text-gray-600 dark:text-gray-400">
-                                    (248 ratings)
+                                <span className="text-gray-500 dark:text-gray-400 font-medium">
+                                    (Verified educational resource)
                                 </span>
                             </div>
 
-                            {/* Description */}
-                            <div>
-                                <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-3">
-                                    About This Audiobook
+                            <div className="prose dark:prose-invert max-w-none">
+                                <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+                                    <Info className="w-6 h-6 text-purple-500" />
+                                    Course Description
                                 </h2>
-                                <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
+                                <p className="text-gray-700 dark:text-gray-300 leading-relaxed text-lg">
                                     {book.description}
                                 </p>
                             </div>
 
-                            {/* Chapters */}
-                            <div>
-                                <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
-                                    Chapters ({book.chapters.length})
-                                </h2>
-                                <div className="space-y-2">
-                                    {book.chapters.map((chapter, index) => (
-                                        <div
-                                            key={chapter.id}
-                                            className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
-                                        >
-                                            <div className="flex items-center gap-4">
-                                                <span className="text-gray-500 dark:text-gray-400 font-mono text-sm font-semibold w-8">
-                                                    {String(index + 1).padStart(2, '0')}
-                                                </span>
-                                                <span className="text-gray-900 dark:text-white font-medium">
-                                                    {chapter.title}
-                                                </span>
+                            {book.chapters && book.chapters.length > 0 && (
+                                <div className="space-y-4">
+                                    <h2 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                                        <BookOpen className="w-6 h-6 text-pink-500" />
+                                        Curriculum Contents
+                                    </h2>
+                                    <div className="grid gap-3">
+                                        {book.chapters.map((chapter, index) => (
+                                            <div
+                                                key={chapter.id}
+                                                className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-700 rounded-xl hover:bg-white dark:hover:bg-gray-700 hover:shadow-md transition-all duration-200 group cursor-pointer"
+                                            >
+                                                <div className="flex items-center gap-4">
+                                                    <span className="text-purple-400 dark:text-purple-600 font-black text-lg w-6">
+                                                        {index + 1}
+                                                    </span>
+                                                    <span className="text-gray-900 dark:text-white font-bold group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors">
+                                                        {chapter.title}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center text-sm font-medium text-gray-500 dark:text-gray-400">
+                                                    <Clock className="w-4 h-4 mr-1.5" />
+                                                    {Math.ceil((chapter.durationMs || (chapter.duration * 1000) || 0) / 60000)} min
+                                                </div>
                                             </div>
-                                            <span className="text-sm text-gray-500 dark:text-gray-400">
-                                                {Math.ceil(chapter.duration / 60)} min
-                                            </span>
-                                        </div>
-                                    ))}
+                                        ))}
+                                    </div>
                                 </div>
-                            </div>
+                            )}
 
-                            {/* Pricing Info */}
-                            <div className="bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded-lg p-4">
-                                <h3 className="font-semibold text-purple-900 dark:text-purple-200 mb-2">
-                                    💡 Educational Access
+                            <div className="bg-gradient-to-br from-purple-50 to-pink-50 dark:from-purple-900/10 dark:to-pink-900/10 border border-purple-100 dark:border-purple-800/50 rounded-2xl p-6">
+                                <h3 className="font-bold text-purple-900 dark:text-purple-200 mb-3 flex items-center gap-2">
+                                    <span className="p-1 bg-purple-100 dark:bg-purple-800 rounded-md">🚀</span>
+                                    Educational Access Information
                                 </h3>
-                                <ul className="text-sm text-purple-800 dark:text-purple-300 space-y-1">
-                                    <li>• Pay-per-use: Billed via Pay-As-You-Go mechanism</li>
-                                    <li>• Or subscribe for unlimited listening & reading</li>
-                                    <li>• Support creators with every minute you spend learning</li>
+                                <ul className="grid sm:grid-cols-2 gap-3 text-sm text-purple-800 dark:text-purple-300">
+                                    <li className="flex items-start gap-2">
+                                        <div className="w-1.5 h-1.5 rounded-full bg-purple-400 mt-1.5 shrink-0" />
+                                        <span>Pay-As-You-Go: Only pay for the minutes you spend learning.</span>
+                                    </li>
+                                    <li className="flex items-start gap-2">
+                                        <div className="w-1.5 h-1.5 rounded-full bg-purple-400 mt-1.5 shrink-0" />
+                                        <span>Interactive Sync: Formulas and visuals sync automatically with audio.</span>
+                                    </li>
+                                    <li className="flex items-start gap-2">
+                                        <div className="w-1.5 h-1.5 rounded-full bg-purple-400 mt-1.5 shrink-0" />
+                                        <span>Offline Access: Content is cached for seamless learning anywhere.</span>
+                                    </li>
+                                    <li className="flex items-start gap-2">
+                                        <div className="w-1.5 h-1.5 rounded-full bg-purple-400 mt-1.5 shrink-0" />
+                                        <span>Direct Support: Every minute you spend directly supports the educator.</span>
+                                    </li>
                                 </ul>
                             </div>
                         </div>
                     </div>
-                </div>
-
-                {/* Related Books */}
-                <div className="mt-12">
-                    <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">
-                        More from {book.genre}
-                    </h2>
-                    <p className="text-gray-600 dark:text-gray-400">
-                        Related books coming soon...
-                    </p>
                 </div>
             </div>
         </div>

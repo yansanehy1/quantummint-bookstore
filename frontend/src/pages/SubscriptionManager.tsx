@@ -1,20 +1,38 @@
 import * as React from 'react';
-const { useState } = React;
+const { useState, useEffect } = React;
 import { Subscription } from '../types';
 import { SubscriptionCard } from '../components/SubscriptionCard';
 import { PRICING } from '../types';
-import { API_BASE_URL } from '../utils/api';
-
-// Mock current user subscription - in real app, fetch from auth context/API
-const MOCK_SUBSCRIPTION: Subscription | null = null; // Set to null for demo
+import { learnerAPI } from '../utils/api';
+import { useAuth } from '../contexts/AuthContext';
+import { toast } from 'sonner';
+import { Loader2 } from 'lucide-react';
 
 export function SubscriptionManager() {
-    const [subscription, setSubscription] = useState<Subscription | null>(MOCK_SUBSCRIPTION);
+    const { user } = useAuth();
+    const [subscription, setSubscription] = useState<Subscription | null>(null);
+    const [loading, setLoading] = useState(true);
     const [showConfirmation, setShowConfirmation] = useState(false);
     const [pendingAction, setPendingAction] = useState<{
         type: 'subscribe' | 'upgrade' | 'cancel';
         tier?: Subscription['tier'];
     } | null>(null);
+
+    useEffect(() => {
+        fetchSubscription();
+    }, []);
+
+    const fetchSubscription = async () => {
+        setLoading(true);
+        try {
+            const data = await learnerAPI.getSubscription();
+            setSubscription(data);
+        } catch (error) {
+            console.error('Failed to fetch subscription:', error);
+        } finally {
+            setLoading(false);
+        }
+    };
 
     const handleSubscribe = (tier: Subscription['tier']) => {
         setPendingAction({ type: 'subscribe', tier });
@@ -34,69 +52,23 @@ export function SubscriptionManager() {
     const confirmAction = async () => {
         if (!pendingAction) return;
 
-        if (pendingAction.type === 'subscribe' || pendingAction.type === 'upgrade') {
-            const tier = pendingAction.tier!;
-            const now = new Date();
-            const endDate = new Date(now);
-
-            // Calculate end date based on tier (hour-based)
-            switch (tier) {
-                case 'halfDay':
-                    endDate.setHours(endDate.getHours() + 12);
-                    break;
-                case 'daily':
-                    endDate.setHours(endDate.getHours() + 24);
-                    break;
-                case 'weekly':
-                    endDate.setDate(endDate.getDate() + 7);
-                    break;
-                case 'monthly':
-                    endDate.setDate(endDate.getDate() + 30);
-                    break;
+        try {
+            if (pendingAction.type === 'subscribe' || pendingAction.type === 'upgrade') {
+                const tier = pendingAction.tier!;
+                await learnerAPI.subscribe(tier);
+                toast.success(`Successfully subscribed to ${getTierName(tier)} plan!`);
+            } else if (pendingAction.type === 'cancel') {
+                await learnerAPI.cancelSubscription();
+                toast.success('Auto-renewal disabled successfully.');
             }
-
-            const newSubscription: Subscription = {
-                tier,
-                startDate: now.toISOString(),
-                endDate: endDate.toISOString(),
-                isActive: true,
-                autoRenew: true,
-            };
-
-            setSubscription(newSubscription);
-
-            // In real app, send to backend
-            try {
-                await fetch(`${API_BASE_URL}/subscriptions`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(newSubscription),
-                });
-            } catch (error) {
-                console.error('Failed to create subscription:', error);
-            }
-        } else if (pendingAction.type === 'cancel') {
-            if (subscription) {
-                setSubscription({
-                    ...subscription,
-                    autoRenew: false,
-                });
-
-                // In real app, send to backend
-                try {
-                    await fetch(`${API_BASE_URL}/subscriptions/${subscription.tier}`, {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ autoRenew: false }),
-                    });
-                } catch (error) {
-                    console.error('Failed to cancel subscription:', error);
-                }
-            }
+            await fetchSubscription();
+        } catch (error) {
+            console.error('Subscription action failed:', error);
+            toast.error('Failed to process subscription. Please check your balance.');
+        } finally {
+            setShowConfirmation(false);
+            setPendingAction(null);
         }
-
-        setShowConfirmation(false);
-        setPendingAction(null);
     };
 
     const cancelAction = () => {
@@ -118,8 +90,16 @@ export function SubscriptionManager() {
         return PRICING.subscription[tier];
     };
 
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center py-20">
+                <Loader2 className="w-12 h-12 animate-spin text-purple-600" />
+            </div>
+        );
+    }
+
     return (
-        <div className="space-y-6">
+        <div className="max-w-4xl mx-auto px-4 py-8 space-y-8">
             {/* Main Subscription Card */}
             <SubscriptionCard
                 subscription={subscription}

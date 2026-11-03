@@ -14,6 +14,7 @@ router.put('/:id/balance', isAdmin, groupController.adjustGroupBalance);
 
 // Admin or Sponsor routes
 router.post('/:id/members', groupController.bulkAddMembers);
+router.post('/:id/members/phone', groupController.bulkAddMembersByPhone);
 router.post('/:id/subscriptions', groupController.activateGroupSubscriptions);
 
 module.exports = router;

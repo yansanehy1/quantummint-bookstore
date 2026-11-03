@@ -20,7 +20,7 @@ export default function Register() {
     const [error, setError] = useState('');
 
     useEffect(() => {
-        document.title = 'Register - Quantummint Bookstore';
+        document.title = 'Register - QuantumMint Bookstore';
     }, []);
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -42,7 +42,7 @@ export default function Register() {
                 role: formData.role
             });
             toast.success('Registration successful! Welcome to QuantumMint.');
-            navigate('/dashboard');
+            navigate('/');
         } catch (err: any) {
             const message = err.message || 'Registration failed. Please try again.';
             setError(message);

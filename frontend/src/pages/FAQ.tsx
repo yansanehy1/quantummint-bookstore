@@ -118,7 +118,7 @@ const FAQ: React.FC = () => {
                 },
                 {
                     q: 'How do I report a technical issue?',
-                    a: 'Use the Support page or email support@quantummint.com with details about the problem.',
+                    a: 'Use the Support page or email support@quantummint.net with details about the problem.',
                 },
             ],
         },

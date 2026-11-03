@@ -1,41 +1,77 @@
 
 import React, { useState, useEffect } from 'react';
-import { getAllUsers, updateUserStatus, deleteUser, subscribe } from '@/services/store';
+import { adminAPI } from '../utils/api';
 import { User } from '../types/types';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
+import { Card, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { Search, Filter, MoreVertical, Trash2, Ban, CheckCircle, Mail, Shield } from 'lucide-react';
+import { Search, Filter, Trash2, Ban, CheckCircle, Mail, Shield, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 
 export const ManageUsers: React.FC = () => {
-    const [users, setUsers] = useState<User[]>(getAllUsers());
+    const [users, setUsers] = useState<User[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
     const [search, setSearch] = useState('');
-    const [filterRole, setFilterRole] = useState<'ALL' | 'user' | 'seller' | 'admin'>('ALL');
+    const [filterRole, setFilterRole] = useState<'ALL' | 'learner' | 'seller' | 'admin'>('ALL');
 
     useEffect(() => {
-        const unsubscribe = subscribe(() => {
-            setUsers(getAllUsers());
-        });
-        return unsubscribe;
+        fetchUsers();
     }, []);
 
+    const fetchUsers = async () => {
+        setIsLoading(true);
+        try {
+            const data = await adminAPI.getAllUsers();
+            setUsers(data);
+        } catch (error) {
+            console.error('Failed to fetch users:', error);
+            toast.error("Failed to load users");
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
     const filteredUsers = users.filter(user => {
-        const matchesSearch = user.name.toLowerCase().includes(search.toLowerCase()) ||
-            user.email?.toLowerCase().includes(search.toLowerCase());
+        const matchesSearch = (user.name || '').toLowerCase().includes(search.toLowerCase()) ||
+            (user.email || '').toLowerCase().includes(search.toLowerCase());
         const matchesRole = filterRole === 'ALL' || user.role === filterRole;
         return matchesSearch && matchesRole;
     });
 
-    const handleStatusChange = (userId: string, newStatus: User['status']) => {
-        if (confirm(`Are you sure you want to mark this user as ${newStatus}?`)) {
-            updateUserStatus(userId, newStatus);
+    const handleRoleChange = async (userId: string, newRole: string) => {
+        try {
+            await adminAPI.updateUserRole({ userId, role: newRole });
+            toast.success("User role updated successfully");
+            fetchUsers();
+        } catch (error) {
+            toast.error("Failed to update user role");
         }
     };
 
-    const handleDelete = (userId: string) => {
-        if (confirm("Are you sure you want to DELETE this user? This action is irreversible.")) {
-            deleteUser(userId);
+    const handleBalanceAdjust = async (userId: string) => {
+        const amount = parseFloat(prompt("Enter adjustment amount (e.g. 50 or -20):") || "0");
+        if (amount === 0) return;
+
+        try {
+            await adminAPI.adjustUserBalance({
+                userId,
+                amount,
+                currency: 'SLL',
+                description: 'Admin manual adjustment'
+            });
+            toast.success("Balance adjusted successfully");
+            fetchUsers();
+        } catch (error) {
+            toast.error("Failed to adjust balance");
         }
     };
+
+    if (isLoading) {
+        return (
+            <div className="flex items-center justify-center h-screen bg-slate-50">
+                <Loader2 className="w-12 h-12 animate-spin text-quantum-600" />
+            </div>
+        );
+    }
 
     return (
         <div className="p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in">
@@ -118,19 +154,18 @@ export const ManageUsers: React.FC = () => {
                             </div>
 
                             <div className="flex items-center gap-2 border-t md:border-t-0 md:border-l border-slate-100 pt-4 md:pt-0 md:pl-4 mt-4 md:mt-0 w-full md:w-auto justify-center">
-                                {user.status !== 'Active' && (
-                                    <Button size="sm" variant="ghost" className="text-emerald-600 hover:bg-emerald-50" onClick={() => handleStatusChange(user.id, 'Active')}>
-                                        Activate
-                                    </Button>
-                                )}
-                                {user.status !== 'Suspended' && (
-                                    <Button size="sm" variant="ghost" className="text-orange-600 hover:bg-orange-50" onClick={() => handleStatusChange(user.id, 'Suspended')}>
-                                        Suspend
-                                    </Button>
-                                )}
-                                <Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" onClick={() => handleDelete(user.id)}>
-                                    <Trash2 size={16} />
+                                <Button size="sm" variant="ghost" className="text-emerald-600 hover:bg-emerald-50" onClick={() => handleBalanceAdjust(user.id)}>
+                                    Adjust Balance
                                 </Button>
+                                <select 
+                                    className="text-xs border border-slate-200 rounded p-1"
+                                    value={user.role}
+                                    onChange={(e) => handleRoleChange(user.id, e.target.value)}
+                                >
+                                    <option value="learner">Learner</option>
+                                    <option value="seller">Seller</option>
+                                    <option value="admin">Admin</option>
+                                </select>
                             </div>
                         </div>
                     ))

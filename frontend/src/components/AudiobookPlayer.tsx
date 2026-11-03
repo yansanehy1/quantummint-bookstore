@@ -57,7 +57,12 @@ export default function AudiobookPlayer({ sentences, bookTitle, onSentenceChange
   const audioRef = useRef<HTMLAudioElement>(null);
   const playbackIntervalRef = useRef<number | undefined>(undefined);
 
-  const [activeFormula, setActiveFormula] = useState<{ content: string, type: 'inline' | 'block' | 'chemistry' } | null>(null);
+  const [activeFormula, setActiveFormula] = useState<{
+    content: string;
+    type: 'inline' | 'block' | 'chemistry' | 'physics';
+    spoken?: string;
+    complexity?: number;
+  } | null>(null);
   const [segments, setSegments] = useState<any[]>([]);
 
   const currentSentence = sentences[currentSentenceIndex];
@@ -135,9 +140,17 @@ export default function AudiobookPlayer({ sentences, bookTitle, onSentenceChange
         );
 
         if (activeSeg) {
+          const paneType =
+            activeSeg.type === 'chemistry'
+              ? 'chemistry'
+              : activeSeg.type === 'physics'
+                ? 'physics'
+                : 'block';
           setActiveFormula({
             content: activeSeg.content,
-            type: activeSeg.type === 'math' ? 'block' : 'chemistry'
+            type: paneType,
+            spoken: activeSeg.spoken,
+            complexity: activeSeg.complexity,
           });
         } else {
           setActiveFormula(null);
@@ -302,6 +315,8 @@ export default function AudiobookPlayer({ sentences, bookTitle, onSentenceChange
         formula={activeFormula?.content || null}
         type={activeFormula?.type || 'block'}
         isVisible={!!activeFormula}
+        spoken={activeFormula?.spoken}
+        complexity={activeFormula?.complexity}
       />
       <audio ref={audioRef} className="hidden" />
     </div>

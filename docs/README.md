@@ -69,3 +69,54 @@ curl -f https://quantummint.net/health && echo "✅ Live!"
 ```bash
 ./deploy-quantummint-bookstore.sh
 ```
+
+
+# 🎧 Quantummint Bookstore - Sierra Books
+
+Welcome to the Quantummint Bookstore repository! This platform is a mobile-first, AI-powered audio streaming service designed for the African market. It features a Pay-As-You-Go (PAYG) micro-billing engine, local mobile money integrations, and an AI Voice Cloning Creator Studio.
+
+## 🏗 Architecture Overview
+*   **Mobile App:** Flutter (Dart) - Android & iOS.
+*   **Core Backend:** Node.js (Express) hosted on a Hostinger VPS.
+*   **Database:** PostgreSQL (Strict ACID compliance for wallets).
+*   **AI Engine:** Python (FastAPI + Coqui XTTSv2) hosted on Serverless GPU (Modal).
+*   **Audio Processing:** FFmpeg (Opus codec + HLS DRM encryption).
+
+## ⚙️ Prerequisites for Local Development
+Before you begin, ensure you have the following installed on your machine:
+*   [Node.js](https://nodejs.org/) (v20 LTS)
+*   [Flutter](https://docs.flutter.dev/get-started/install) (v3.19+)
+*   [PostgreSQL](https://www.postgresql.org/) (v14+)
+*   [FFmpeg](https://ffmpeg.org/download.html) (Required for local audio processing)
+
+## 📂 Repository Structure
+```text
+quantummint-bookstore/
+├── backend/               # Node.js Express API
+│   ├── controllers/       # Route logic (Auth, Wallets, Player)
+│   ├── services/          # Business logic (PAYG, Escrow, AI calls)
+│   ├── models/            # Sequelize / SQL models
+│   └── routes/            # API Route definitions
+├── scripts/               # DevOps & VPS Setup scripts
+└── database/              # SQL schemas & migrations
+```
+
+## 🚀 Getting Started (Backend)
+1. Navigate to the backend directory: `cd backend`
+2. Install dependencies: `npm install`
+3. Copy the environment file: `cp .env.example .env`
+4. Update `.env` with your local PostgreSQL credentials.
+5. Start the dev server: `npm run dev`
+
+## 🧠 Core Concepts to Understand (CRITICAL)
+1. **ACID Wallets:** Never use `FLOAT` for money. Use `DECIMAL(15,4)`. All wallet deductions and credits MUST be wrapped in SQL Transactions.
+2. **The Heartbeat:** The Flutter app pings `/player/heartbeat` every 60 seconds of playback. This deducts the wallet and credits the creator.
+3. **Offline Escrow:** When a user downloads a book, funds are moved from `availableBalance` to `escrowBalance`. When they reconnect, the app syncs actual listening time, settles the payment, and refunds the rest.
+4. **Idempotency:** Mobile money webhooks will sometimes fire twice. Always check if a `transaction_id` (externalRef) exists before crediting a wallet.
+5. **DRM Protection**: Audio is served via encrypted HLS segments. Keys are served dynamically via the `/api/player/keys` endpoint to authorized users only.
+
+## 🤝 Contribution Guidelines
+*   Create a feature branch: `git checkout -b feature/your-feature-name`
+*   Commit your changes: `git commit -m "Add some feature"`
+*   Push to the branch: `git push origin feature/your-feature-name`
+*   Open a Pull Request to the `main` branch.

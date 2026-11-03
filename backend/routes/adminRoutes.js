@@ -63,6 +63,12 @@ router.put('/users/role', adminController.updateUserRole);
 router.get('/stats', adminController.getAdminStats);
 
 /**
+ * @route   GET /api/admin/revenue
+ * @desc    Get platform revenue stats
+ */
+router.get('/revenue', adminController.getPlatformRevenue);
+
+/**
  * @route   GET /api/admin/logs
  * @desc    Get administrative audit logs
  */
@@ -75,6 +81,24 @@ router.get('/logs', adminController.getAuditLogs);
 router.get('/health', adminController.getSystemHealth);
 
 /**
+ * @route   GET /api/admin/b2b/groups
+ * @desc    List all organization accounts
+ */
+router.get('/b2b/groups', adminController.getB2BGroups);
+
+/**
+ * @route   POST /api/admin/b2b/groups/:id/invoice
+ * @desc    Generate CUG invoice
+ */
+router.post('/b2b/groups/:id/invoice', adminController.generateCUGInvoice);
+
+/**
+ * @route   GET /api/admin/moderation/flagged
+ * @desc    List flagged content
+ */
+router.get('/moderation/flagged', adminController.getFlaggedContent);
+
+/**
  * @route   GET /api/admin/payouts
  * @desc    Get all pending payout requests
  */
@@ -85,6 +109,12 @@ router.get('/payouts', adminController.getPayoutRequests);
  * @desc    Approve or reject a payout
  */
 router.put('/payouts/:id', adminController.processPayout);
+
+/**
+ * @route   POST /api/admin/payouts/approve
+ * @desc    Approve a specific payout request
+ */
+router.post('/payouts/approve', adminController.approvePayout);
 
 /**
  * @route   POST /api/admin/gift-book

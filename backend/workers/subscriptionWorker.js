@@ -22,8 +22,16 @@ async function _attemptRenewal(subscription, sequelize) {
         return 'expired';
     }
 
-    const price        = subscription.currency === 'USD' ? plan.priceUSD : plan.priceSLL;
-    const balanceField = subscription.currency === 'USD' ? 'usdBalance' : 'sllBalance';
+    // Strict column whitelist (never interpolate user input into identifier)
+    const BALANCE_FIELDS = Object.freeze({ USD: 'usdBalance', SLL: 'sllBalance' });
+    const currencyKey = String(subscription.currency || 'SLL').toUpperCase();
+    const price        = currencyKey === 'USD' ? plan.priceUSD : plan.priceSLL;
+    const balanceField = BALANCE_FIELDS[currencyKey];
+    if (!balanceField) {
+        logger.warn(`[SubscriptionWorker] Unsupported currency "${subscription.currency}" for subscription ${subscription.id} — expiring.`);
+        await subscription.update({ status: 'expired', autoRenew: false });
+        return 'expired';
+    }
 
     // Determine who is paying for the renewal
     let payerType = 'user'; // 'user', 'sponsor', or 'group'

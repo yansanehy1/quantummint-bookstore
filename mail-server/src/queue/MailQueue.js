@@ -579,7 +579,7 @@ class MailQueue {
   generateMessageId() {
     const timestamp = Date.now();
     const random = Math.random().toString(36).substr(2, 9);
-    return `<${timestamp}.${random}@quantummint.com>`;
+    return `<${timestamp}.${random}@quantummint.net>`;
   }
 
   async getQueueStats() {

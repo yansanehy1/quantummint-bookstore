@@ -211,7 +211,7 @@ class QuantumEmailAPI {
       }
 
       const { to, cc, bcc, subject, content, contentType, priority, tags } = req.body;
-      const from = req.body.from || req.user.defaultFrom || 'noreply@quantummint.com';
+      const from = req.body.from || req.user.defaultFrom || 'noreply@quantummint.net';
 
       // Validate recipients
       const allRecipients = [...to, ...(cc || []), ...(bcc || [])];

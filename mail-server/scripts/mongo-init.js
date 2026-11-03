@@ -38,7 +38,7 @@ db.analytics.createIndex({ "type": 1, "timestamp": 1 });
 
 // Create admin user
 db.mailusers.insertOne({
-  email: "admin@quantummint.com",
+  email: "admin@quantummint.net",
   username: "admin",
   password: "$2a$10$rOzJqQZ8kVx.8vF5H5Zz5OqKqKqKqKqKqKqKqKqKqKqKqKqKqKqKq", // 'admin123' - change this!
   isAdmin: true,
@@ -72,5 +72,5 @@ db.mailusers.insertOne({
 });
 
 print("QuantumMint Mail Server database initialized successfully!");
-print("Default admin user created: admin@quantummint.com / admin123");
+print("Default admin user created: admin@quantummint.net / admin123");
 print("IMPORTANT: Change the default admin password after first login!");

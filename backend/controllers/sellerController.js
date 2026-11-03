@@ -1,6 +1,57 @@
-const { Seller, Book, Purchase, Transaction, User, VoiceProfile } = require('../models');
+const { Seller, Book, Purchase, Transaction, User, VoiceProfile, ReadingSession, Award, UserAward, sequelize } = require('../models');
 const { uuidv4 } = require('../utils/id');
 const { main: logger } = require('../utils/logger');
+
+/**
+ * Get seller stats and awards
+ */
+exports.getCreatorStats = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const seller = await Seller.findOne({ where: { userId } });
+        if (!seller) return res.status(404).json({ error: 'Seller not found' });
+
+        const totalListens = await ReadingSession.count({
+            include: [{ model: Book, where: { sellerId: seller.id } }]
+        });
+
+        const mostPopularBook = await Book.findOne({
+            where: { sellerId: seller.id },
+            attributes: [
+                'id', 'title',
+                [sequelize.fn('COUNT', sequelize.col('ReadingSessions.id')), 'listenCount']
+            ],
+            include: [{ model: ReadingSession, attributes: [] }],
+            group: ['Book.id'],
+            order: [[sequelize.literal('listenCount'), 'DESC']]
+        });
+
+        const awards = await Award.findAll({
+            where: { roleTarget: 'seller' },
+            include: [{
+                model: User,
+                where: { id: userId },
+                required: false,
+                through: { attributes: ['unlockedAt'] }
+            }]
+        });
+
+        res.json({
+            total_listens: totalListens,
+            most_popular_book: mostPopularBook,
+            pending_payout: seller.pendingPayout,
+            awards: awards.map(a => ({
+                ...a.toJSON(),
+                isUnlocked: a.Users.length > 0,
+                unlockedAt: a.Users[0]?.UserAward?.unlockedAt || null
+            }))
+        });
+
+    } catch (error) {
+        logger.error('[SellerController] Get Creator Stats Error:', error);
+        res.status(500).json({ error: 'Failed to fetch creator stats' });
+    }
+};
 
 /**
  * Register a new seller or update existing application
@@ -210,8 +261,14 @@ exports.requestPayout = async (req, res) => {
 exports.getClonedVoices = async (req, res) => {
     try {
         const userId = req.user.id;
+        // Check if user is a seller
+        const seller = await Seller.findOne({ where: { userId } });
+        if (!seller) {
+            return res.status(403).json({ error: 'Only sellers can access voice clones' });
+        }
+
         const voices = await VoiceProfile.findAll({ 
-            where: { creatorId: userId, type: 'CLONED' } 
+            where: { educatorId: seller.id, type: 'CLONED' } 
         });
         res.json(voices);
     } catch (error) {

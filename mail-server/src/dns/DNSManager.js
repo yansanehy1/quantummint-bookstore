@@ -5,7 +5,7 @@ const { dns: logger } = require('../utils/logger');
 class QuantumDNSManager {
   constructor(config) {
     this.config = config;
-    this.domain = config.domain || 'quantummint.com';
+    this.domain = config.domain || 'quantummint.net';
     this.dnsProviders = new Map();
     this.cache = new Map();
     this.cacheTimeout = 5 * 60 * 1000; // 5 minutes

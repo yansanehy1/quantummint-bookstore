@@ -2,53 +2,91 @@
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { getSystemSettings, updateSystemSettings, resetPlatformData, subscribe } from '@/services/store';
-import { AppSystemSettings } from '@/services/store';
+import { settingsAPI, AppSystemSettings } from '../utils/api';
 import { toast } from 'sonner';
-import { Save, Shield, CreditCard, Cpu, Globe, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Save, Shield, CreditCard, Cpu, Globe, AlertTriangle, RefreshCw, Loader2 } from 'lucide-react';
 
 export const SystemSettings: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
-  const [settings, setSettings] = useState<AppSystemSettings>(getSystemSettings());
+  const [isFetching, setIsFetching] = useState(true);
+  const [settings, setSettings] = useState<AppSystemSettings | null>(null);
 
   useEffect(() => {
-    const unsubscribe = subscribe(() => {
-      setSettings(getSystemSettings());
-    });
-    return unsubscribe;
+    fetchSettings();
   }, []);
 
+  const fetchSettings = async () => {
+    setIsFetching(true);
+    try {
+      const data = await settingsAPI.getSettings();
+      setSettings(data);
+    } catch (error) {
+      console.error('Failed to fetch settings:', error);
+      toast.error("Failed to load system settings");
+    } finally {
+      setIsFetching(false);
+    }
+  };
+
   const handleToggle = (key: keyof AppSystemSettings) => {
+    if (!settings) return;
     // @ts-ignore - dynamic key access
-    setSettings(prev => ({ ...prev, [key]: !prev[key] }));
+    setSettings(prev => prev ? ({ ...prev, [key]: !prev[key] }) : null);
   };
 
   const handlePaymentToggle = (key: keyof AppSystemSettings['paymentProviders']) => {
-    setSettings(prev => ({
+    if (!settings) return;
+    setSettings(prev => prev ? ({
       ...prev,
       paymentProviders: {
         ...prev.paymentProviders,
         [key]: !prev.paymentProviders[key]
       }
-    }));
+    }) : null);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (!settings) return;
     setIsLoading(true);
-    // Simulate API call
-    setTimeout(() => {
-      updateSystemSettings(settings);
-      setIsLoading(false);
+    try {
+      await settingsAPI.updateSettings(settings);
       toast.success("Settings saved successfully and applied to the store!");
-    }, 800);
-  };
-
-  const handleReset = () => {
-    if (window.confirm("WARNING: This will reset all books, users, and balances to default mock data. Are you sure?")) {
-      resetPlatformData();
-      toast.error("Platform data reset.");
+    } catch (error) {
+      console.error('Failed to save settings:', error);
+      toast.error("Failed to save settings");
+    } finally {
+      setIsLoading(false);
     }
   };
+
+  const handleReset = async () => {
+    if (window.confirm("WARNING: This will reset all books, users, and balances. This action is IRREVERSIBLE. Are you sure?")) {
+      try {
+        await settingsAPI.resetPlatformData();
+        toast.success("Platform data reset initiated.");
+        fetchSettings();
+      } catch (error) {
+        toast.error("Failed to reset platform data.");
+      }
+    }
+  };
+
+  if (isFetching) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-slate-50">
+        <Loader2 className="w-12 h-12 animate-spin text-quantum-600" />
+      </div>
+    );
+  }
+
+  if (!settings) {
+    return (
+      <div className="flex flex-col items-center justify-center h-screen bg-slate-50">
+        <p className="text-slate-600 font-medium mb-4">Settings not found</p>
+        <Button onClick={fetchSettings}>Retry</Button>
+      </div>
+    );
+  }
 
   return (
     <div className="p-8 max-w-5xl mx-auto space-y-8 animate-in fade-in">

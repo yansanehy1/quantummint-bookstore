@@ -130,8 +130,8 @@ const TermsOfService: React.FC = () => {
                 <section>
                     <h2>13. Contact</h2>
                     <p>
-                        <strong>Email:</strong> legal@quantummint.com<br />
-                        <strong>Website:</strong> www.quantummint.com
+                        <strong>Email:</strong> legal@quantummint.net<br />
+                        <strong>Website:</strong> www.quantummint.net
                     </p>
                 </section>
             </div>
